@@ -1,37 +1,24 @@
 # [L4] _phasar — pybind11 zero-copy NumPy extension module
+#
+# Uses the jue-project Python/pybind11 CMake helpers (cmake/JuePython.cmake,
+# cmake/JuePybind.cmake): interpreter discovery, NumPy include probing, the
+# JUE_PYTHON_DIR install destination, and the pybind11_add_module wrapper.
 
-find_package(Python3 COMPONENTS Interpreter Development.Module REQUIRED)
+include(${PROJECT_SOURCE_DIR}/cmake/JuePython.cmake)
+include(${PROJECT_SOURCE_DIR}/cmake/JuePybind.cmake)
 
-# Destination for the importable package (lib/python3.X/site-packages/phasar).
-set(PHASAR_PYTHON_SITE
-    "${CMAKE_INSTALL_LIBDIR}/python${Python3_VERSION_MAJOR}.${Python3_VERSION_MINOR}/site-packages"
-)
-
-# Vendored pybind11 headers (headers-only usage; no pybind11 CMake machinery).
-add_library(phasar_pybind INTERFACE)
-target_include_directories(phasar_pybind SYSTEM INTERFACE
-    $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/pybind11/include>
-)
-
-add_library(_phasar MODULE psrmodule.cpp)
-set_target_properties(_phasar PROPERTIES
-    CXX_STANDARD 17
-    CXX_STANDARD_REQUIRED ON
-    PREFIX ""   # the import name is `_phasar`, never `lib_phasar`
-)
-
-target_link_libraries(_phasar
-    PRIVATE
+JUE_PYBIND_MAKE(_phasar
+    SOURCES psrmodule.cpp
+    LINK_LIBS
         phasar::pol
         phasar::timing
         phasar::rfi
         phasar::ops
         phasar::io
         phasar::core
-        Python3::Module
-        $<BUILD_INTERFACE:phasar_pybind>
-        $<BUILD_INTERFACE:phasar_warnings>
-        $<BUILD_INTERFACE:phasar_internal_logging>
+    INCLUDE_DIRS
+        ${PROJECT_SOURCE_DIR}/third_party/pybind11/include
+        ${PROJECT_SOURCE_DIR}/src
 )
 
 # GCC 12 emits known false-positive -Warray-bounds / -Wstringop-overread
@@ -41,9 +28,6 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
 endif()
 
 # Install the importable package: _phasar.<abi>.so + phasar/__init__.py
-install(TARGETS _phasar
-    LIBRARY DESTINATION "${PHASAR_PYTHON_SITE}/phasar" COMPONENT python
-)
 install(FILES "${PROJECT_SOURCE_DIR}/python/phasar/__init__.py"
-    DESTINATION "${PHASAR_PYTHON_SITE}/phasar" COMPONENT python
+    DESTINATION "${JUE_PYTHON_DIR}/phasar" COMPONENT python
 )
