@@ -115,6 +115,7 @@ Standalone `psr*` executables (`apps/psr*.cpp` maps 1:1 to `bin/psr*`):
 | `psrprocess` | `pam`, `psrsh` | Dedisperse, scrunch (`-D -F -T -p -b`), baseline removal, JSON recipes |
 | `psrzap` | `paz`, `psrzap` | Automatic (`--median`, `--iqr`, `--sum-threshold`) and manual RFI excision |
 | `psrmerge` / `psrsplit` | `psradd`, `psrsplit` | Concatenate or split archives in time or frequency |
+| `psrtoa` | `pat` | Fourier-domain (Taylor 1992) TOA measurement with pure C++ Polyco / tempo2-Chebyshev predictors |
 | `psrplot` | `pav`, `psrplot` | Publication PDF/PNG/LaTeX or `/SDL` interactive window |
 
 ### Examples
@@ -139,6 +140,10 @@ psrzap obs.fits --edge 0.05 --freq 1200:1220 --iqr --sum-threshold -e zap
 # Merge / split archives
 psrmerge part1.fits part2.fits -o combined.fits
 psrsplit combined.fits --nsub 4 -o chunk
+
+# Time-of-arrival measurement (tempo2-format .tim to stdout, or -o file)
+psrtoa obs.ar -s template.ar > obs.tim
+psrtoa obs.ar -s template.ar -n 64 -o obs.tim      # limit fit to 64 harmonics
 
 # Plotting (interactive /SDL window or publication files)
 psrplot obs.fits -D                             # /SDL window (2x2 summary)

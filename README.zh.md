@@ -141,6 +141,10 @@ psrzap obs.fits --edge 0.05 --freq 1200:1220 --iqr --sum-threshold -e zap
 psrmerge part1.fits part2.fits -o combined.fits
 psrsplit combined.fits --nsub 4 -o chunk
 
+# 脉冲到达时间测量（tempo2 格式 .tim 输出到 stdout，或用 -o 落盘）
+psrtoa obs.ar -s template.ar > obs.tim
+psrtoa obs.ar -s template.ar -n 64 -o obs.tim      # 只用前 64 个傅里叶谐波拟合
+
 # 绘图（原生 SDL 窗口或出版级矢量/光栅文件）
 psrplot obs.fits -D                             # 弹 /SDL 窗（2x2 总览图）
 psrplot obs.fits -D --kind summary -o fig.pdf   # 原生矢量 PDF
