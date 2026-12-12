@@ -112,6 +112,18 @@ else()
 endif()
 
 # ---------------------------------------------------------------------------
+# 3c. Optional vendored C11 PGPLOT (third_party/pgplot) for phasar_plot
+# ---------------------------------------------------------------------------
+if(PHASAR_WITH_PGPLOT)
+    if(EXISTS "${PHASAR_THIRD_PARTY_DIR}/pgplot/src/cpg/cpgplot.c")
+        include(VendoredPGPLOT)
+    else()
+        message(WARNING "PHASAR_WITH_PGPLOT=ON but third_party/pgplot not found; disabling phasar_plot")
+        set(PHASAR_WITH_PGPLOT OFF)
+    endif()
+endif()
+
+# ---------------------------------------------------------------------------
 # 4. Catch2 v3 (tests only, never installed)
 # ---------------------------------------------------------------------------
 if(PHASAR_BUILD_TESTS)

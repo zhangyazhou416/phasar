@@ -458,7 +458,7 @@ CLI 统一提供全局开关（支持环境变量 `PHASAR_LOG_LEVEL` 兜底）�
 | **CFITSIO** | **必选（唯一）** | `libcfitsio-dev` / `cfitsio-devel` | `cfitsio` | `pkg-config` + `find_library` 自动探测 Homebrew/系统路径 |
 | **spdlog / CLI11 / nlohmann_json / PocketFFT / Catch2** | **内置离线（`third_party/`）** | 无需安装 | 无需安装 | 默认使用 `third_party/` 离线源码零外网构建；打包发行时可传 `-DPHASAR_USE_SYSTEM_DEPS=ON` 改用系统/Homebrew 包 |
 | **OpenMP** | 可选（默认开） | GCC 自带 | 可选 `brew install libomp` | macOS 自动探测 `/opt/homebrew/opt/libomp` 和 `/usr/local/opt/libomp`；找不到时**自动优雅降级单线程，绝不中断编译** |
-| **自研 C11 PGPLOT** | 可选 | `pkg-config cpgplot` 或 `-DPHASAR_PGPLOT_DIR` | 同左 | `-DPHASAR_WITH_PGPLOT=AUTO/ON/OFF` |
+| **自研 C11 PGPLOT** | **内置离线（`third_party/pgplot/`）** | 无需安装（可选 `libpng-dev`/`libsdl2-dev`/`libfreetype-dev`） | 无需安装（可选 `brew install sdl2 libpng freetype`） | `-DPHASAR_WITH_PGPLOT=ON`（默认开；HPC 无头环境可关 `OFF`） |
 | **SDL2 + OpenGL + ImGui/ImPlot** | 可选 | `libsdl2-dev libgl-dev` | `brew install sdl2` + 系统 `-framework OpenGL` | `-DPHASAR_WITH_GUI=OFF`（开启时自动 FetchContent ImGui/ImPlot） |
 
 ### 9.2 跨平台细节（消灭常见 macOS / Linux 坑）

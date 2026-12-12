@@ -62,6 +62,9 @@ int main(int argc, char** argv) {
     phasar::cli::register_process_command(app, global);
     phasar::cli::register_merge_split_commands(app, global);
     phasar::cli::register_zap_command(app, global);
+#ifdef PHASAR_HAS_PGPLOT
+    phasar::cli::register_plot_command(app, global);
+#endif
 
     try {
         app.parse(argc, argv);

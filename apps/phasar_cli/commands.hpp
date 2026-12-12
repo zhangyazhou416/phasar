@@ -22,5 +22,8 @@ void register_edit_command(CLI::App& app, const GlobalOptions& global);
 void register_process_command(CLI::App& app, const GlobalOptions& global);
 void register_merge_split_commands(CLI::App& app, const GlobalOptions& global);
 void register_zap_command(CLI::App& app, const GlobalOptions& global);
+#ifdef PHASAR_HAS_PGPLOT
+void register_plot_command(CLI::App& app, const GlobalOptions& global);
+#endif
 
 } // namespace phasar::cli

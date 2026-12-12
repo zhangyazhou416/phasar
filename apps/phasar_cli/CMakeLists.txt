@@ -27,6 +27,12 @@ target_link_libraries(phasar_cli
         $<BUILD_INTERFACE:phasar_internal_logging>
 )
 
+if(PHASAR_WITH_PGPLOT)
+    target_sources(phasar_cli PRIVATE cmd_plot.cpp)
+    target_compile_definitions(phasar_cli PRIVATE PHASAR_HAS_PGPLOT=1)
+    target_link_libraries(phasar_cli PRIVATE phasar::plot)
+endif()
+
 install(TARGETS phasar_cli
     EXPORT phasarTargets
     RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}" COMPONENT runtime

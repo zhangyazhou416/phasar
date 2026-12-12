@@ -23,4 +23,9 @@ target_link_libraries(phasar_unit_tests
         Catch2::Catch2WithMain
 )
 
+if(PHASAR_WITH_PGPLOT)
+    target_sources(phasar_unit_tests PRIVATE unit/test_plot.cpp)
+    target_link_libraries(phasar_unit_tests PRIVATE phasar::plot)
+endif()
+
 catch_discover_tests(phasar_unit_tests DISCOVERY_MODE PRE_TEST)
