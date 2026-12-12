@@ -225,7 +225,6 @@ int main(int argc, char** argv) {
         std::string status      = "Ready";
         std::size_t slice_chan  = 0;     // Channel selected in freq-phase panel
         bool        show_slice  = false;
-        bool        show_demo   = false;
         double      dm_preview  = 0.0;   // DM slider value for live preview
         bool        dm_dirty    = false;
         std::vector<float> dm_preview_profile;  // Profile at dm_preview
@@ -527,13 +526,20 @@ int main(int argc, char** argv) {
                         ImPlot::SetupAxisLimits(ImAxis_Y1, -0.5,
                                                 static_cast<double>(view.nchan) - 0.5,
                                                 ImPlotCond_Always);
-                        // PlotHeatmap: rows = Y (channel), cols = X (phase).
-                        // Our fp_data is [chan][bin] = row-major [nchan][nbin],
-                        // which ImPlot interprets as [rows][cols] = correct.
+                        // PlotHeatmap defaults to bounds (0,0)-(1,1); with our
+                        // axis limits that shrinks the image into a 1x1 corner
+                        // sliver. Pass explicit bounds matching the axes:
+                        //   rows -> Y (channel): [-0.5, nchan-0.5]
+                        //   cols -> X (phase):   [0, 1]
+                        ImPlot::PushColormap(ImPlotColormap_Viridis);
                         ImPlot::PlotHeatmap("##fp", fp_data.data(),
                                             static_cast<int>(view.nchan),
                                             static_cast<int>(view.nbin),
-                                            0.0, 0.0, nullptr);
+                                            0.0, 0.0, nullptr,
+                                            ImPlotPoint(0.0, -0.5),
+                                            ImPlotPoint(1.0,
+                                                        static_cast<double>(view.nchan) - 0.5));
+                        ImPlot::PopColormap();
 
                         // Click-to-select: detect hover in plot area
                         if (ImPlot::IsPlotHovered()) {
@@ -581,10 +587,17 @@ int main(int argc, char** argv) {
                         ImPlot::SetupAxisLimits(ImAxis_Y1, -0.5,
                                                 static_cast<double>(view.nsub) - 0.5,
                                                 ImPlotCond_Always);
+                        // Explicit bounds: rows -> Y (subint) [-0.5, nsub-0.5],
+                        // cols -> X (phase) [0, 1].
+                        ImPlot::PushColormap(ImPlotColormap_Viridis);
                         ImPlot::PlotHeatmap("##tp", tp_data.data(),
                                             static_cast<int>(view.nsub),
                                             static_cast<int>(view.nbin),
-                                            0.0, 0.0, nullptr);
+                                            0.0, 0.0, nullptr,
+                                            ImPlotPoint(0.0, -0.5),
+                                            ImPlotPoint(1.0,
+                                                        static_cast<double>(view.nsub) - 0.5));
+                        ImPlot::PopColormap();
                         ImPlot::EndPlot();
                     }
 
@@ -597,10 +610,17 @@ int main(int argc, char** argv) {
                         ImPlot::SetupAxisLimits(ImAxis_Y1, -0.5,
                                                 static_cast<double>(view.nsub) - 0.5,
                                                 ImPlotCond_Always);
+                        // Explicit bounds: rows -> Y (subint) [-0.5, nsub-0.5],
+                        // cols -> X (channel) [-0.5, nchan-0.5].
+                        ImPlot::PushColormap(ImPlotColormap_Viridis);
                         ImPlot::PlotHeatmap("##rms", view.dyn_spectrum.data(),
                                             static_cast<int>(view.nsub),
                                             static_cast<int>(view.nchan),
-                                            0.0, 0.0, nullptr);
+                                            0.0, 0.0, nullptr,
+                                            ImPlotPoint(-0.5, -0.5),
+                                            ImPlotPoint(static_cast<double>(view.nchan) - 0.5,
+                                                        static_cast<double>(view.nsub) - 0.5));
+                        ImPlot::PopColormap();
 
                         // Mouse interaction: hover tooltip + click to flag
                         if (ImPlot::IsPlotHovered()) {
