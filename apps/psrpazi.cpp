@@ -217,6 +217,7 @@ class PaziApp {
     void draw_binzap_profile();
     void draw_total_profile();
     void draw_status(double y_top);
+    void draw_pending_row_marker();
     void select_main_panel();
     double status_y(double visible_bottom, double visible_top) const;
 
@@ -496,9 +497,22 @@ void PaziApp::draw_freq_image() {
     pg.image(image.data(), static_cast<int>(nb), static_cast<int>(nch), 0.0, 1.0, full_lo, full_hi,
              vmin, vmax);
     pg.frame("BCNST", "BCNSTV");
+    draw_pending_row_marker();
     pg.labels("", "Channel");
     draw_status(status_y(vis_lo, vis_hi));
     draw_frequency_axis(vis_lo, vis_hi);
+}
+
+void PaziApp::draw_pending_row_marker() {
+    // After the first left click, keep a white dashed line at the anchored
+    // row so the user can see where the range selection starts.
+    if (!pending_valid_) {
+        return;
+    }
+    const float y = static_cast<float>(pending_value_);
+    const float xs[2] = {0.0f, 1.0f};
+    const float ys[2] = {y, y};
+    pg_->line(xs, ys, 2, 1, 3, 2);
 }
 
 void PaziApp::draw_frequency_axis(double vis_lo, double vis_hi) {
@@ -538,7 +552,9 @@ void PaziApp::draw_frequency_axis(double vis_lo, double vis_hi) {
         // scale 1.0).
         pg.text(0.12, y, label, 1, 1.0f);
     }
-    pg.text_rotated(0.86, 0.5 * (vis_lo + vis_hi), 90.0, 0.5, "Frequency (MHz)", 1, 1.0f);
+    // Rotated 270 degrees so the title reads top-to-bottom (rotating the
+    // 90-degree version by 180 degrees).
+    pg.text_rotated(0.86, 0.5 * (vis_lo + vis_hi), 270.0, 0.5, "Frequency (MHz)", 1, 1.0f);
 }
 
 void PaziApp::draw_time_image() {
@@ -584,6 +600,7 @@ void PaziApp::draw_time_image() {
     pg.image(image.data(), static_cast<int>(nb), static_cast<int>(ns), 0.0, 1.0, full_lo, full_hi,
              vmin, vmax);
     pg.frame("BCNST", "BCNSTV");
+    draw_pending_row_marker();
     pg.labels("", "Subint");
     draw_status(status_y(vis_lo, vis_hi));
 }
@@ -618,7 +635,10 @@ void PaziApp::draw_binzap_profile() {
     pg.frame("BCNST", "BCNST");
     pg.line(phase.data(), profile.data(), static_cast<int>(nb));
     if (pending_valid_) {
-        pg.vline(static_cast<double>(pending_value_) / static_cast<double>(nb), world_y0, world_y1);
+        // White dashed line at the anchored phase (matches the row marker in
+        // the phase-vs-frequency/time views).
+        pg.vline(static_cast<double>(pending_value_) / static_cast<double>(nb), world_y0, world_y1,
+                 1, 3, 2);
     }
     if (prune_pending_) {
         // Show the first corner of the prune box.
@@ -823,8 +843,12 @@ void PaziApp::handle_cursor(double x, double y, char button) {
         handle_key(button, x, y);
         return;
     }
-    PHASAR_LOG_DEBUG("gui", "psrpazi cursor x={:.4f} y={:.2f} btn='{}' ({})", x, y, button,
-                     is_left ? "left" : "right");
+    double wx0 = 0.0, wx1 = 0.0, wy0 = 0.0, wy1 = 0.0;
+    pg_->world_window(wx0, wx1, wy0, wy1);
+    PHASAR_LOG_DEBUG("gui",
+                     "psrpazi cursor x={:.4f} y={:.2f} btn='{}' ({}) window=[{:.2f},{:.2f}]"
+                     "x[{:.2f},{:.2f}]",
+                     x, y, button, is_left ? "left" : "right", wx0, wx1, wy0, wy1);
 
     if (mode_ == Mode::BinZap) {
         const unsigned bin = current_bin_from_x(x);

@@ -74,6 +74,9 @@ class Pg {
     /// mouse pointer where the user placed it (posn = 1 warps it to (x, y)).
     Cursor read_cursor(int band_mode = 0, int posn = 0, float x_ref = 0.0f, float y_ref = 0.0f);
 
+    /// Query the current panel's world window (for debugging input mapping).
+    void world_window(double& wx0, double& wx1, double& wy0, double& wy1) const;
+
     /// Make all buffered drawing visible.
     void flush();
 

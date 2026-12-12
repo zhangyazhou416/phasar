@@ -152,6 +152,15 @@ Pg::Cursor Pg::read_cursor(int band_mode, int posn, float x_ref, float y_ref) {
     return cursor;
 }
 
+void Pg::world_window(double& wx0, double& wx1, double& wy0, double& wy1) const {
+    float x1 = 0.0f, x2 = 0.0f, y1 = 0.0f, y2 = 0.0f;
+    cpgqwin(&x1, &x2, &y1, &y2);
+    wx0 = x1;
+    wx1 = x2;
+    wy0 = y1;
+    wy1 = y2;
+}
+
 void Pg::flush() {
     cpgupdt();
 }
