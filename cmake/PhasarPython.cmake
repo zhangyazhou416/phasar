@@ -1,8 +1,8 @@
-if(DEFINED __INCLUDED_JUE_PYTHON_CMAKE)
+if(DEFINED __INCLUDED_PHASAR_PYTHON_CMAKE)
     return()
 endif()
 
-set(__INCLUDED_JUE_PYTHON_CMAKE TRUE)
+set(__INCLUDED_PHASAR_PYTHON_CMAKE TRUE)
 
 # include(CMakeOverloads)  # not available in this project; use standard find_package
 
