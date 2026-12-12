@@ -453,6 +453,72 @@ std::vector<PolycoRow> generate_polyco(const TimingModel& model, const MJD& star
     return rows;
 }
 
+std::string generate_cheby_text(const TimingModel& model, const MJD& start_mjd, const MJD& end_mjd,
+                                const PolycoOptions& options, double freq_lo_mhz,
+                                double freq_hi_mhz) {
+    if (options.ncoef < 2) {
+        PHASAR_THROW(InvalidArgument, "generate_cheby_text: ncoef must be >= 2");
+    }
+    if (!(freq_hi_mhz > freq_lo_mhz)) {
+        PHASAR_THROW(InvalidArgument, "generate_cheby_text: frequency range must be positive");
+    }
+    const double start_days = start_mjd.to_double_days();
+    const double end_days = end_mjd.to_double_days();
+    if (!(end_days > start_days)) {
+        PHASAR_THROW(InvalidArgument, "generate_cheby_text: end epoch must follow start epoch");
+    }
+
+    const double block_days = options.nspan_minutes / (24.0 * 60.0);
+    const double span_days = end_days - start_days;
+    const int nblocks = std::max(1, static_cast<int>(std::ceil(span_days / block_days - 1e-9)));
+
+    std::ostringstream out;
+    out.precision(17);
+    out << "ChebyModelSet " << nblocks << " segments\n";
+
+    for (int block = 0; block < nblocks; ++block) {
+        const double block_start = start_days + block * block_days;
+        const double block_end = std::min(block_start + block_days, end_days);
+        if (!(block_end > block_start)) {
+            continue;
+        }
+        const double mid_days = 0.5 * (block_start + block_end);
+        const double half_days = 0.5 * (block_end - block_start);
+
+        // Project the absolute observed phase onto the Chebyshev basis at
+        // its nodes: exact for the fitted degree and perfectly conditioned.
+        const int ncoef = options.ncoef;
+        constexpr int kNodes = 256;
+        std::vector<double> cheb(static_cast<std::size_t>(ncoef), 0.0);
+        for (int k = 0; k < ncoef; ++k) {
+            double sum = 0.0;
+            for (int j = 0; j < kNodes; ++j) {
+                const double theta = kPi * (j + 0.5) / static_cast<double>(kNodes);
+                const double x = std::cos(theta);
+                const MJD epoch = MJD::from_double_days(mid_days + x * half_days);
+                const double phase = model.observed_phase_turns(epoch);
+                sum += phase * std::cos(k * theta);
+            }
+            cheb[static_cast<std::size_t>(k)] =
+                (k == 0 ? sum : 2.0 * sum) / static_cast<double>(kNodes);
+        }
+
+        out << "ChebyModel BEGIN\n";
+        out << "PSRNAME " << model.par().name << "\n";
+        out << "SITENAME " << model.site().name << "\n";
+        out << "TIME_RANGE " << block_start << " " << block_end << "\n";
+        out << "FREQ_RANGE " << freq_lo_mhz << " " << freq_hi_mhz << "\n";
+        out << "DISPERSION_CONSTANT 0.0\n";
+        out << "NCOEFF_TIME " << ncoef << "\n";
+        out << "NCOEFF_FREQ 1\n";
+        for (int k = 0; k < ncoef; ++k) {
+            out << "COEFFS " << cheb[static_cast<std::size_t>(k)] << "\n";
+        }
+        out << "ChebyModel END\n";
+    }
+    return out.str();
+}
+
 std::string format_polyco_text(const std::vector<PolycoRow>& rows) {
     std::ostringstream out;
     for (const PolycoRow& row : rows) {

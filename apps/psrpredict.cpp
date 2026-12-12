@@ -7,7 +7,8 @@
 //
 // Outputs:
 //   --output <file>   tempo1 polyco.dat-style text
-//   --apply <archive> write the POLYCO table back into the archive
+//   --apply <archive> write the POLYCO table (or T2PREDICT text) back
+//                     into the archive
 
 #include "common.hpp"
 #include "phasar/core/error.hpp"
@@ -17,6 +18,8 @@
 #include "phasar/timing/predict.hpp"
 
 #include <CLI/CLI.hpp>
+#include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -84,7 +87,9 @@ int main(int argc, char** argv) {
     int nspan = 120;
     int ncoef = 15;
     double ref_freq = 0.0;
+    std::string format = "polyco";
     std::vector<double> xyz;
+    std::vector<double> freq_range;
 
     app.add_option("archive", archive_path,
                    "Input archive (source of the span, site name and, "
@@ -108,6 +113,12 @@ int main(int argc, char** argv) {
     app.add_option("--freq", ref_freq,
                    "Reference frequency written to the header, MHz "
                    "(default: archive centre frequency)");
+    app.add_option("--format", format,
+                   "Predictor format: polyco (TEMPO1 text) or cheby "
+                   "(tempo2-style T2PREDICT ChebyModelSet)");
+    app.add_option("--freq-range", freq_range,
+                   "Cheby FREQ_RANGE low,high in MHz (default: archive band edges)")
+        ->expected(2);
 
     return cli::run_app(app, global, argc, argv, [&]() {
         const auto registry = io::CodecRegistry::create_default();
@@ -177,13 +188,51 @@ int main(int argc, char** argv) {
                 ? ref_freq
                 : (archive.meta.centre_freq_mhz > 0.0 ? archive.meta.centre_freq_mhz : 1400.0);
 
-        auto rows = timing::generate_polyco(model, start, end, options);
-        PHASAR_LOG_INFO("cli",
-                        "Generated {} polyco block(s) for {} .. {} "
-                        "({} min each, {} coefficients)",
-                        rows.size(), start.to_string(6), end.to_string(6), nspan, ncoef);
+        auto lower = [](std::string value) {
+            for (char& ch : value) {
+                ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+            }
+            return value;
+        };
+        const std::string format_lower = lower(format);
+        const bool cheby = (format_lower == "cheby" || format_lower == "t2predict" ||
+                            format_lower == "chebymodelset");
 
-        const std::string text = timing::format_polyco_text(rows);
+        // Frequency range emitted in the Chebyshev header (the phase itself
+        // is frequency independent apart from the zeroed dispersion term).
+        double freq_lo = 0.0;
+        double freq_hi = 0.0;
+        if (freq_range.size() == 2) {
+            freq_lo = freq_range[0];
+            freq_hi = freq_range[1];
+        } else {
+            const double bandwidth = std::fabs(archive.meta.bandwidth_mhz);
+            const double half = bandwidth > 0.0 ? 0.5 * bandwidth : 1.0;
+            freq_lo = options.ref_freq_mhz - half;
+            freq_hi = options.ref_freq_mhz + half;
+        }
+
+        std::string text;
+        if (cheby) {
+            text = timing::generate_cheby_text(model, start, end, options, freq_lo, freq_hi);
+            PHASAR_LOG_INFO("cli",
+                            "Generated T2PREDICT ChebyModelSet for {} .. {} "
+                            "({} min segments, {} time coefficients, "
+                            "FREQ_RANGE {}..{} MHz)",
+                            start.to_string(6), end.to_string(6), nspan, ncoef, freq_lo, freq_hi);
+        } else {
+            const auto rows = timing::generate_polyco(model, start, end, options);
+            text = timing::format_polyco_text(rows);
+            PHASAR_LOG_INFO("cli",
+                            "Generated {} polyco block(s) for {} .. {} "
+                            "({} min each, {} coefficients)",
+                            rows.size(), start.to_string(6), end.to_string(6), nspan, ncoef);
+            if (!apply_path.empty()) {
+                auto& extension = archive.extensions.emplace<PolycoExtension>();
+                extension.rows = rows;
+            }
+        }
+
         if (output_path.empty()) {
             std::fputs(text.c_str(), stdout);
         } else {
@@ -192,20 +241,24 @@ int main(int argc, char** argv) {
                 PHASAR_THROW(IoError, "Cannot open '{}' for writing", output_path);
             }
             out << text;
-            PHASAR_LOG_INFO("cli", "Wrote polyco to {}", output_path);
+            PHASAR_LOG_INFO("cli", "Wrote {} predictor to {}", cheby ? "ChebyModelSet" : "polyco",
+                            output_path);
         }
 
-        // ---- optional: attach the POLYCO table to an archive -----------------
+        // ---- optional: attach the predictor to an archive --------------------
         if (!apply_path.empty()) {
-            auto& extension = archive.extensions.emplace<PolycoExtension>();
-            extension.rows = rows;
-            archive.record_history("psrpredict",
-                                   "{\"op\":\"predict\",\"blocks\":" + std::to_string(rows.size()) +
-                                       ",\"nspan_min\":" + std::to_string(nspan) + "}");
+            if (cheby) {
+                archive.meta.predictor_raw = text;
+            }
+            archive.record_history("psrpredict", std::string("{\"op\":\"predict\",\"format\":\"") +
+                                                     (cheby ? "cheby" : "polyco") +
+                                                     "\",\"nspan_min\":" + std::to_string(nspan) +
+                                                     "}");
             io::WriteOptions write_options;
             write_options.overwrite = true;
             io::save_archive(archive, apply_path, write_options);
-            PHASAR_LOG_INFO("cli", "Wrote archive with POLYCO table to {}", apply_path);
+            PHASAR_LOG_INFO("cli", "Wrote archive with {} predictor to {}",
+                            cheby ? "T2PREDICT" : "POLYCO", apply_path);
         }
     });
 }

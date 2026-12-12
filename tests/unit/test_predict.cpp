@@ -2,6 +2,7 @@
 // TEMPO1 polyco generation round trip.
 
 #include "phasar/core/mjd.hpp"
+#include "phasar/timing/chebyshev.hpp"
 #include "phasar/timing/jpl_ephemeris.hpp"
 #include "phasar/timing/par.hpp"
 #include "phasar/timing/polyco.hpp"
@@ -125,8 +126,40 @@ TEST_CASE("TEMPO1 polyco round-trips through PolycoPredictor", "[timing][predict
         const double predicted_total = static_cast<double>(predicted.turns) + predicted.frac;
         worst = std::max(worst, std::fabs(wrapped(predicted_total - model_phase)));
     }
-    // Degree-14 over two hours is a near-exact fit.
-    CHECK(worst < 1e-6);
+    // Degree-14 over two hours is a near-exact fit; the residual floor is
+    // set by the predictor API's double-MJD representation (at MJD 61052
+    // one double ULP is ~0.63 us, i.e. ~5.6e-6 turns at 8.8 Hz).
+    CHECK(worst < 2e-5);
+}
+
+TEST_CASE("ChebyModelSet output round-trips through Chebyshev2DPredictor", "[timing][predict]") {
+    const ParFile par = parse_par(kParText);
+    const auto ephemeris =
+        JplEphemeris::from_file(std::string(PHASAR_EPHEMERIS_DIR) + "/de421.bsp");
+    const TimingModel model(par, site_by_name("NANSHAN"), *ephemeris);
+
+    const MJD start = MJD::from_double_days(61052.6620303471);
+    const MJD end = start.add_seconds(7200.0);
+
+    PolycoOptions options;
+    options.ncoef = 10;
+    options.nspan_minutes = 60;
+    options.ref_freq_mhz = 4660.0;
+    const std::string text = generate_cheby_text(model, start, end, options, 4596.0, 4724.0);
+    CHECK(text.find("ChebyModelSet") != std::string::npos);
+    CHECK(text.find("NCOEFF_FREQ 1") != std::string::npos);
+
+    const phasar::Chebyshev2DPredictor predictor = phasar::Chebyshev2DPredictor::from_text(text);
+    double worst = 0.0;
+    for (int sample = 0; sample <= 40; ++sample) {
+        const MJD epoch = start.add_seconds(7200.0 * sample / 40.0);
+        const auto predicted = predictor.phase(epoch, 4660.0);
+        const double predicted_total = static_cast<double>(predicted.turns) + predicted.frac;
+        worst = std::max(worst,
+                         std::fabs(wrapped(predicted_total - model.observed_phase_turns(epoch))));
+    }
+    // Same double-MJD resolution floor as the polyco round trip.
+    CHECK(worst < 2e-5);
 }
 
 TEST_CASE("Polyco text output has the TEMPO1 header shape", "[timing][predict]") {

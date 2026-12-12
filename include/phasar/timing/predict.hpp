@@ -90,4 +90,19 @@ std::vector<PolycoRow> generate_polyco(const TimingModel& model, const MJD& star
 /// (the format read by tempo1 / psrchive's polyco parser).
 std::string format_polyco_text(const std::vector<PolycoRow>& rows);
 
+/// Generate a tempo2-style T2PREDICT "ChebyModelSet" text covering
+/// [start_mjd, end_mjd] with one segment per polyco block.
+///
+/// The Chebyshev surface is fitted directly to the observed (topocentric)
+/// phase as a function of UTC MJD, with a single frequency coefficient
+/// (the model is frequency independent apart from the dispersion term,
+/// which is set to zero). FREQ_RANGE is emitted purely so that frequency
+/// lookups remain covered; pass the observing band edges. This format is
+/// self-consistent with phasar's other predictors (phase versus UTC
+/// epochs), whereas tempo2's own T2PREDICT files describe barycentric TDB
+/// phase; do not mix the two conventions.
+std::string generate_cheby_text(const TimingModel& model, const MJD& start_mjd, const MJD& end_mjd,
+                                const PolycoOptions& options, double freq_lo_mhz,
+                                double freq_hi_mhz);
+
 } // namespace phasar::timing
