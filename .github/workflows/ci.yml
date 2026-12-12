@@ -1,0 +1,34 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  build:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        build_type: [Release]
+        include:
+          - os: ubuntu-latest
+            build_type: Debug
+            sanitizer: ON
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt update
+          sudo apt install -y cmake g++ pkg-config libcfitsio-dev \
+            libsdl2-dev libpng-dev libfreetype-dev libx11-dev \
+            python3-dev python3-numpy
+      - name: Install dependencies (macOS)
+        if: runner.os == 'macOS'
+        run: brew install cmake pkg-config cfitsio sdl2 libpng freetype
+      - name: Configure
+        run: >-
+          cmake -B build -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
+          -DPHASAR_ENABLE_SANITIZERS=${{ matrix.sanitizer || 'OFF' }}
+          -DPHASAR_BUILD_PYTHON=ON
+      - name: Build
+        run: cmake --build build -j$(nproc 2>/dev/null || sysctl -n hw.ncpu)
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
