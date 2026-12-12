@@ -44,6 +44,7 @@ option(PHASAR_ENABLE_SANITIZERS "Enable ASan + UBSan (GCC/Clang)" OFF)
 option(PHASAR_WITH_OPENMP       "Enable OpenMP parallelization if available" ON)
 option(PHASAR_WITH_FFTW3        "Use FFTW3f backend instead of bundled BSD-3 PocketFFT" OFF)
 option(PHASAR_WITH_PGPLOT       "Enable plotting module backed by vendored C11 PGPLOT" ON)
+option(PHASAR_BUILD_PYTHON      "Build the pybind11 zero-copy NumPy extension" ON)
 option(PHASAR_WITH_GUI          "Enable optional Dear ImGui + ImPlot desktop workbench" OFF)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
@@ -58,6 +59,10 @@ find_package(Threads REQUIRED)
 # ---------------------------------------------------------------------------
 add_subdirectory(src)
 add_subdirectory(apps)
+
+if(PHASAR_BUILD_PYTHON)
+    add_subdirectory(python)
+endif()
 
 if(PHASAR_BUILD_TESTS)
     add_subdirectory(tests)

@@ -43,3 +43,17 @@ if(PHASAR_WITH_PGPLOT)
 endif()
 
 catch_discover_tests(phasar_unit_tests DISCOVERY_MODE PRE_TEST)
+
+# Python bindings smoke test (runs against the build tree via PYTHONPATH).
+# Skipped under sanitizers: an ASan-instrumented extension module cannot be
+# loaded by a plain (non-sanitized) Python interpreter.
+if(PHASAR_BUILD_PYTHON AND NOT PHASAR_ENABLE_SANITIZERS)
+    # The interpreter variable lives in the python/ subdirectory scope.
+    find_package(Python3 COMPONENTS Interpreter REQUIRED)
+    add_test(
+        NAME python_bindings
+        COMMAND ${CMAKE_COMMAND} -E env
+            PYTHONPATH=${CMAKE_SOURCE_DIR}/python:${CMAKE_BINARY_DIR}/python:$ENV{PYTHONPATH}
+            ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/python/test_bindings.py
+    )
+endif()
