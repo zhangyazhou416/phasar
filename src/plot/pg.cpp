@@ -6,6 +6,8 @@
 #include "internal/log_macros.hpp"
 #include "phasar/core/error.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <cpgplot.h>
 
 namespace phasar::plot {
@@ -93,6 +95,40 @@ void Pg::text(double x, double y, std::string_view text, int color, float text_s
     cpgsci(color);
     cpgsch(text_scale);
     cpgtext(static_cast<float>(x), static_cast<float>(y), copy.c_str());
+    cpgsch(1.0f);
+    cpgsci(1);
+}
+
+void Pg::text_centered(double x_center, double y, std::string_view text, int color,
+                       float text_scale) {
+    std::string copy(text);
+    cpgsci(color);
+    cpgsch(text_scale);
+    // Measure the string's horizontal extent, then shift the left-justified
+    // draw so that its middle sits at x_center.
+    float xbox[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float ybox[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    cpgqtxt(static_cast<float>(x_center), static_cast<float>(y), 0.0f, 0.0f, copy.c_str(), xbox,
+            ybox);
+    float width = 0.0f;
+    for (int i = 0; i < 4; ++i) {
+        for (int j = i + 1; j < 4; ++j) {
+            width = std::max(width, std::fabs(xbox[i] - xbox[j]));
+        }
+    }
+    cpgtext(static_cast<float>(x_center - 0.5 * static_cast<double>(width)), static_cast<float>(y),
+            copy.c_str());
+    cpgsch(1.0f);
+    cpgsci(1);
+}
+
+void Pg::text_rotated(double x, double y, double angle, double fjust, std::string_view text,
+                      int color, float text_scale) {
+    std::string copy(text);
+    cpgsci(color);
+    cpgsch(text_scale);
+    cpgptxt(static_cast<float>(x), static_cast<float>(y), static_cast<float>(angle),
+            static_cast<float>(fjust), copy.c_str());
     cpgsch(1.0f);
     cpgsci(1);
 }

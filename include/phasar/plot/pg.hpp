@@ -51,6 +51,16 @@ class Pg {
 
     void text(double x, double y, std::string_view text, int color = 1, float text_scale = 1.0f);
 
+    /// Draw horizontally centred text: x_center is the middle of the string
+    /// (measured with PGQTXT in the current world coordinates).
+    void text_centered(double x_center, double y, std::string_view text, int color = 1,
+                       float text_scale = 1.0f);
+
+    /// Draw text at an arbitrary angle (degrees); fjust 0/0.5/1 selects
+    /// left/centre/right justification along the baseline.
+    void text_rotated(double x, double y, double angle, double fjust, std::string_view text,
+                      int color = 1, float text_scale = 1.0f);
+
     /// Install PSRCHIVE's "heat" colour map (pazi's default).
     void heat_colormap();
 

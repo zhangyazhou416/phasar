@@ -55,7 +55,7 @@ constexpr double kMowSmoothTurns = 0.02; // pazi/Mower median smoothing
 
 // Main panel (page fractions), the strip below it for the total profile, and
 // the narrow right margin that carries the frequency scale.
-constexpr float kMainVpX0 = 0.13f, kMainVpX1 = 0.92f;
+constexpr float kMainVpX0 = 0.08f, kMainVpX1 = 0.92f;
 constexpr float kMainVpY0 = 0.28f, kMainVpY1 = 0.90f;
 constexpr float kTotalVpY0 = 0.08f, kTotalVpY1 = 0.22f;
 constexpr float kHeaderVpY0 = 0.925f, kHeaderVpY1 = 0.998f;
@@ -449,8 +449,8 @@ void PaziApp::draw_header() {
                   zoomed_ ? " | zoomed (r resets)" : "");
 
     pg_->panel(0.02f, 0.98f, kHeaderVpY0, kHeaderVpY1, 0.0, 1.0, 0.0, 1.0);
-    pg_->text(0.0, 0.58, line1, 1, 0.55f);
-    pg_->text(0.0, 0.08, line2, 1, 0.55f);
+    pg_->text_centered(0.5, 0.60, line1, 1, 0.8f);
+    pg_->text_centered(0.5, 0.12, line2, 1, 0.8f);
 }
 
 void PaziApp::draw_freq_image() {
@@ -534,8 +534,9 @@ void PaziApp::draw_frequency_axis(double vis_lo, double vis_hi) {
         const float tick_y[2] = {static_cast<float>(y), static_cast<float>(y)};
         pg.line(tick_x, tick_y, 2, 1, 1);
         std::snprintf(label, sizeof(label), "%.0f", frequency);
-        pg.text(0.12, y, label, 1, 0.55f);
+        pg.text(0.12, y, label, 1, 0.8f);
     }
+    pg.text_rotated(0.86, 0.5 * (vis_lo + vis_hi), 90.0, 0.5, "Frequency (MHz)", 1, 0.75f);
 }
 
 void PaziApp::draw_time_image() {
@@ -671,7 +672,10 @@ void PaziApp::draw_status(double y_top) {
         line += " | ";
         line += message_;
     }
-    pg_->text(0.01, y_top, line, 1, 0.65f);
+    // Centre the status line over the visible phase range (which shrinks
+    // when binzap mode is zoomed).
+    const double x_center = (mode_ == Mode::BinZap && zoomed_) ? 0.5 * (zoom_lo_ + zoom_hi_) : 0.5;
+    pg_->text_centered(x_center, y_top, line, 1, 0.7f);
 }
 
 void PaziApp::select_main_panel() {
