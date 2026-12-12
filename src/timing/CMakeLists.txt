@@ -8,6 +8,9 @@ add_library(phasar_timing
     toa.cpp
     fit.cpp
     jpl_ephemeris.cpp
+    tdb_series.cpp
+    par.cpp
+    predict.cpp
 )
 add_library(phasar::timing ALIAS phasar_timing)
 
@@ -39,4 +42,10 @@ install(TARGETS phasar_timing
     ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}" COMPONENT dev
     LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}" COMPONENT runtime
     RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}" COMPONENT runtime
+)
+
+# Planetary ephemeris data used by psrpredict.
+install(FILES "${PROJECT_SOURCE_DIR}/third_party/ephemeris/de421.bsp"
+    DESTINATION "${CMAKE_INSTALL_DATADIR}/phasar/ephemeris"
+    COMPONENT runtime
 )

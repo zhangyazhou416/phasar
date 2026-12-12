@@ -12,6 +12,7 @@ add_executable(phasar_unit_tests
     unit/test_timing.cpp
     unit/test_timing_fit.cpp
     unit/test_jpl_ephemeris.cpp
+    unit/test_predict.cpp
     unit/test_pol.cpp
     unit/test_calibrator.cpp
     golden/test_golden_pam.cpp

@@ -32,14 +32,15 @@ class PolycoPredictor final : public PhasePredictor {
     /// Wrap rows loaded from a PSRFITS POLYCO table (PolycoExtension::rows).
     explicit PolycoPredictor(std::vector<PolycoRow> rows);
 
-    /// Select the row covering the given epoch: the row whose validity window
-    /// [ref_mjd, ref_mjd + nspan_minutes/1440] contains it; when no window
-    /// contains the epoch, the row with the nearest window centre is used.
+    /// Select the row covering the given epoch: TEMPO1 polyco reference the
+    /// middle of a block, so the validity window is
+    /// [ref_mjd - nspan/2 minutes, ref_mjd + nspan/2 minutes]. When no
+    /// window contains the epoch, the nearest block is used.
     const PolycoRow& select_row(const MJD& epoch) const;
 
     /// True when the epoch falls inside a row's validity window
-    /// [ref_mjd, ref_mjd + nspan minutes]. TEMPO1 polyco are topocentric
-    /// and referenced to a single frequency, so freq_mhz is not checked.
+    /// ref_mjd +/- nspan/2 minutes. TEMPO1 polyco are topocentric and
+    /// referenced to a single frequency, so freq_mhz is not checked.
     bool covers(const MJD& epoch, double freq_mhz) const override;
 
     Phase phase(const MJD& epoch, double freq_mhz) const override;

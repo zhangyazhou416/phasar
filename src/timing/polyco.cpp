@@ -39,9 +39,11 @@ bool PolycoPredictor::covers(const MJD& epoch, double freq_mhz) const {
     (void)freq_mhz; // TEMPO1 polyco are single-frequency topocentric models.
     for (const PolycoRow& row : rows_) {
         const MJD row_start = reference_epoch_from_row(row);
-        const double window_minutes = static_cast<double>(row.nspan > 0 ? row.nspan : 0);
-        const double minutes_from_start = epoch.diff_seconds(row_start) / 60.0;
-        if (minutes_from_start >= 0.0 && minutes_from_start <= window_minutes) {
+        // TEMPO1/MJD polyco reference the MIDDLE of a block and are valid
+        // for +/- nspan/2 minutes around it.
+        const double half_window_minutes = 0.5 * static_cast<double>(row.nspan > 0 ? row.nspan : 0);
+        const double minutes_from_ref = epoch.diff_seconds(row_start) / 60.0;
+        if (std::fabs(minutes_from_ref) <= half_window_minutes) {
             return true;
         }
     }
@@ -54,16 +56,17 @@ const PolycoRow& PolycoPredictor::select_row(const MJD& epoch) const {
 
     for (const PolycoRow& row : rows_) {
         const MJD row_start = reference_epoch_from_row(row);
-        const double window_minutes = static_cast<double>(row.nspan > 0 ? row.nspan : 0);
+        // TEMPO1 polyco reference the middle of the block and are valid for
+        // +/- nspan/2 minutes around that reference epoch.
+        const double half_window_minutes = 0.5 * static_cast<double>(row.nspan > 0 ? row.nspan : 0);
 
-        // Validity window of this row: [ref_mjd, ref_mjd + nspan minutes]
-        const double minutes_from_start = epoch.diff_seconds(row_start) / 60.0;
-        if (minutes_from_start >= 0.0 && minutes_from_start <= window_minutes) {
+        const double minutes_from_ref = epoch.diff_seconds(row_start) / 60.0;
+        if (std::fabs(minutes_from_ref) <= half_window_minutes) {
             return row; // Inside the window: exact match wins immediately.
         }
 
-        // Outside every window candidate: remember the nearest window centre.
-        const double minutes_to_centre = std::fabs(minutes_from_start - 0.5 * window_minutes);
+        // Outside every window candidate: remember the nearest block.
+        const double minutes_to_centre = std::fabs(minutes_from_ref);
         if (best_row == nullptr || minutes_to_centre < best_distance) {
             best_row = &row;
             best_distance = minutes_to_centre;

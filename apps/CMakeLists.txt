@@ -30,6 +30,10 @@ phasar_add_app(psrzap     phasar::rfi phasar::io)
 phasar_add_app(psrrm      phasar::pol phasar::io)
 phasar_add_app(psrtoa     phasar::timing phasar::io)
 phasar_add_app(psrfit     phasar::timing phasar::io)
+phasar_add_app(psrpredict phasar::timing phasar::io)
+target_compile_definitions(psrpredict PRIVATE
+    PHASAR_DEFAULT_EPHEMERIS="${PROJECT_SOURCE_DIR}/third_party/ephemeris/de421.bsp"
+)
 
 # psrgui — Dear ImGui + ImPlot interactive workbench (special: links GUI libs)
 if(PHASAR_WITH_GUI)

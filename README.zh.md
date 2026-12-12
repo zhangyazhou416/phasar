@@ -127,6 +127,7 @@ cpack -G TXZ   # 便携压缩包
 | `psrmerge` / `psrsplit` | `psradd`, `psrsplit` | 按时间或频率维度拼接与切分档案 |
 | `psrtoa` | `pat` | 傅里叶域（Taylor 1992）测时，内置纯 C++ Polyco / tempo2 切比雪夫相位预测器 |
 | `psrfit` | `tempo` 拟合步骤 | 对 TOA 做加权高斯-牛顿拟合（offset / F0 / F1 / DM，支持档案或 `.tim` 输入），带 σ 裁剪与 `.par` 输出 |
+| `psrpredict` | tempo `-pred` | 从 `.par` 星历与 JPL DE421 生成 TEMPO1 polyco 相位预测器（Roemer + Einstein + 双星延迟），`--apply` 可写回档案 |
 | `psrrm` | `rmfit` | 旋转测量（RM）搜索与四偏振档案的法拉第改正 |
 | `psrplot` | `pav`, `psrplot` | 输出 `/SDL` 交互窗口或出版级 PDF / PNG / LaTeX / PS 图 |
 | `psrpazi` | `pazi` | PGPLOT 键盘/光标消干扰器：f/t/b 模式、右键屏蔽、相位区间编辑、撤销、保存 |

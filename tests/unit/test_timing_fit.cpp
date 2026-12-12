@@ -270,7 +270,8 @@ TEST_CASE("apply_par_updates appends parameters missing from the file", "[timing
 }
 
 TEST_CASE("PhasePredictor::covers reports validity windows", "[timing][fit]") {
-    // Polyco: single row with a 600-minute (10 h) validity window.
+    // Polyco: single row with a 600-minute (10 h) validity window centred
+    // on the reference epoch (+/- 300 minutes = +/- 0.2083 days).
     PolycoRow row;
     row.ref_mjd = 60500.5;
     row.ref_phs = 0.0;
@@ -281,8 +282,9 @@ TEST_CASE("PhasePredictor::covers reports validity windows", "[timing][fit]") {
     const PolycoPredictor polyco(std::vector<PolycoRow>{row});
 
     CHECK(polyco.covers(MJD::from_double_days(60500.5), 1400.0));
-    CHECK(polyco.covers(MJD::from_double_days(60500.9), 1400.0));
-    CHECK_FALSE(polyco.covers(MJD::from_double_days(60500.4), 1400.0));
+    CHECK(polyco.covers(MJD::from_double_days(60500.6), 1400.0));
+    CHECK(polyco.covers(MJD::from_double_days(60500.4), 1400.0));
+    CHECK_FALSE(polyco.covers(MJD::from_double_days(60500.2), 1400.0));
     CHECK_FALSE(polyco.covers(MJD::from_double_days(60501.5), 1400.0));
 
     // Chebyshev: one segment spanning 1 hour and 1000-2000 MHz.
