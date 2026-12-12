@@ -151,8 +151,13 @@ void refresh_view(const Archive& arch, ViewState& view) {
                 view.profile[ib] += w * total_intensity_at(arch, is, ic, ib);
             wsum += static_cast<double>(w);
         }
-    if (wsum > 0.0)
+    if (wsum > 0.0) {
         for (auto& v : view.profile) v = static_cast<float>(v / wsum);
+        // Display-only baseline subtraction: the raw profile sits on a large
+        // DC plateau that dwarfs the pulse.
+        const auto base = ops::find_baseline(view.profile.data(), view.nbin, 0.15);
+        for (auto& v : view.profile) v -= static_cast<float>(base.mean);
+    }
 
     // Dynamic spectrum: per-cell profile RMS.
     if (view.dyn_spectrum.size() != view.nsub * view.nchan)
@@ -309,11 +314,15 @@ int main(int argc, char** argv) {
             ops::TscrunchOptions topt;
             topt.record_history = false;
             ops::tscrunch(preview, topt);
-            // Total intensity (AA+BB when applicable) to match the archive
-            // profile amplitude exactly, so the overlay aligns with the curve.
+            // Total intensity (AA+BB when applicable) with the same
+            // display-only baseline subtraction as the archive profile, so the
+            // overlay shares identical units and aligns with the curve.
             dm_preview_profile.resize(preview.nbin());
             for (std::size_t ib = 0; ib < preview.nbin(); ++ib)
                 dm_preview_profile[ib] = total_intensity_at(preview, 0, 0, ib);
+            const auto preview_base =
+                ops::find_baseline(dm_preview_profile.data(), preview.nbin(), 0.15);
+            for (auto& v : dm_preview_profile) v -= static_cast<float>(preview_base.mean);
         };
 
         // ==================================================================
@@ -582,10 +591,21 @@ int main(int argc, char** argv) {
                                         w * total_intensity_at(*arch, is, ic, ib);
                                 wsum += static_cast<double>(w);
                             }
-                            if (wsum > 0.0)
+                            if (wsum > 0.0) {
                                 for (std::size_t ib = 0; ib < view.nbin; ++ib)
                                     fp_data[ic * view.nbin + ib] =
                                         static_cast<float>(fp_data[ic * view.nbin + ib] / wsum);
+                            }
+                            // Display-only baseline subtraction: real profiles
+                            // carry a large DC offset that would otherwise map
+                            // the flat off-pulse region onto the bright end of
+                            // the colormap and wash out the whole image (pazi
+                            // removes the baseline before scaling too).
+                            float* row = &fp_data[ic * view.nbin];
+                            const auto base =
+                                ops::find_baseline(row, view.nbin, 0.15);
+                            for (std::size_t ib = 0; ib < view.nbin; ++ib)
+                                row[ib] -= static_cast<float>(base.mean);
                         }
 
                         ImPlot::SetupAxes("Phase", "Channel",
@@ -599,10 +619,15 @@ int main(int argc, char** argv) {
                         // sliver. Pass explicit bounds matching the axes:
                         //   rows -> Y (channel): [-0.5, nchan-0.5]
                         //   cols -> X (phase):   [0, 1]
-                        // Full data range, matching pazi's default PGIMAG
-                        // scaling: smooth gradients, no oversized white areas.
-                        double fp_lo = 0.0, fp_hi = 1.0;
-                        robust_color_range(fp_data, 0.0, 1.0, fp_lo, fp_hi);
+                        // Baseline-subtracted data: anchor the colormap at 0
+                        // (baseline) and saturate at the robust maximum. Noise
+                        // below the baseline clips to black, positive speckle
+                        // shows as dark red, and only the pulse ridge reaches
+                        // white -- the classic pazi appearance.
+                        double fp_unused_lo = 0.0, fp_hi = 1.0;
+                        robust_color_range(fp_data, 0.995, 0.995,
+                                           fp_unused_lo, fp_hi);
+                        const double fp_lo = 0.0;
                         ImPlot::PushColormap(afmhot);
                         ImPlot::PlotHeatmap("##fp", fp_data.data(),
                                             static_cast<int>(view.nchan),
@@ -648,10 +673,17 @@ int main(int argc, char** argv) {
                                         w * total_intensity_at(*arch, is, ic, ib);
                                 wsum += static_cast<double>(w);
                             }
-                            if (wsum > 0.0)
+                            if (wsum > 0.0) {
                                 for (std::size_t ib = 0; ib < view.nbin; ++ib)
                                     tp_data[is * view.nbin + ib] =
                                         static_cast<float>(tp_data[is * view.nbin + ib] / wsum);
+                            }
+                            // Display-only baseline subtraction (see freq-phase).
+                            float* row = &tp_data[is * view.nbin];
+                            const auto base =
+                                ops::find_baseline(row, view.nbin, 0.15);
+                            for (std::size_t ib = 0; ib < view.nbin; ++ib)
+                                row[ib] -= static_cast<float>(base.mean);
                         }
 
                         ImPlot::SetupAxes("Phase", "Subint", 0, 0);
@@ -661,8 +693,10 @@ int main(int argc, char** argv) {
                                                 ImPlotCond_Always);
                         // Explicit bounds: rows -> Y (subint) [-0.5, nsub-0.5],
                         // cols -> X (phase) [0, 1].
-                        double tp_lo = 0.0, tp_hi = 1.0;
-                        robust_color_range(tp_data, 0.0, 1.0, tp_lo, tp_hi);
+                        double tp_unused_lo = 0.0, tp_hi = 1.0;
+                        robust_color_range(tp_data, 0.995, 0.995,
+                                           tp_unused_lo, tp_hi);
+                        const double tp_lo = 0.0;
                         ImPlot::PushColormap(afmhot);
                         ImPlot::PlotHeatmap("##tp", tp_data.data(),
                                             static_cast<int>(view.nsub),
