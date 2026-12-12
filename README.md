@@ -116,6 +116,7 @@ Standalone `psr*` executables (`apps/psr*.cpp` maps 1:1 to `bin/psr*`):
 | `psrzap` | `paz`, `psrzap` | Automatic (`--median`, `--iqr`, `--sum-threshold`) and manual RFI excision |
 | `psrmerge` / `psrsplit` | `psradd`, `psrsplit` | Concatenate or split archives in time or frequency |
 | `psrtoa` | `pat` | Fourier-domain (Taylor 1992) TOA measurement with pure C++ Polyco / tempo2-Chebyshev predictors |
+| `psrrm` | `rmfit` | Rotation-measure search (RM synthesis) and Faraday correction of 4-pol archives |
 | `psrplot` | `pav`, `psrplot` | Publication PDF/PNG/LaTeX or `/SDL` interactive window |
 
 ### Examples
@@ -151,7 +152,8 @@ psrplot obs.fits -D --kind summary -o fig.pdf   # Native vector PDF
 psrplot obs.fits -D --kind pol -o pol.png       # Anti-aliased PNG (I, L, V + PA)
 psrplot obs.fits -D --kind profile -o prof.tex  # Native LaTeX
 
-# Fine-grained logging controls (always stderr)
+# Fine-grained logging controls (always stderr; every line carries a
+# [file:function@line] location tag; failures are logged once at the throw site)
 psrprocess -v obs.fits -D -o out.fits
 psrprocess --log-level=io.psrfits:debug,ops:info --log-file=run.log obs.fits -D -F -T -p -o out.fits
 ```
@@ -209,5 +211,6 @@ g++ -std=c++17 main.cpp -o my_app $(pkg-config --cflags --libs --static phasar)
 | **Phase 1C** | `phasar_rfi` (`TimeFrequencyMask`, median, IQR, 2D SumThreshold), `zap` | Done |
 | **Phase 1.5** | Vendored C11 PGPLOT + `phasar_plot` (`summary`, `profile`, `pol`, `freq`, `time`, `dynspec`) + `phasar plot` | Done |
 | **Phase 2A** | `phasar_timing`: pure C++ `PolycoPredictor` (TEMPO1) + `Chebyshev2DPredictor` (tempo2 ChebyModelSet) + Taylor (1992) Fourier-domain TOA fit + `psrtoa`; golden-verified against `pat -A PGS` | Done |
-| **Phase 2B** | `phasar_pol` (Stokes/RM/calibration), `pybind11` zero-copy NumPy package | Planned |
+| **Phase 2B** | `phasar_pol`: PSRCHIVE-exact `Coherence <-> Stokes` conversion (linear & circular feeds), differential `defaraday`, RM synthesis + `psrrm` | Done |
+| **Phase 2C** | Noise-diode / flux calibration (`psrcal`), `pybind11` zero-copy NumPy package | Planned |
 | **Phase 3** | `phasar_gui` (Dear ImGui + ImPlot interactive workbench), Ceres measurement equation solver, optional additional format codecs | Planned |

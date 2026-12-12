@@ -25,6 +25,7 @@ phasar_add_app(psrprocess phasar::ops phasar::io)
 phasar_add_app(psrmerge   phasar::ops phasar::io)
 phasar_add_app(psrsplit   phasar::ops phasar::io)
 phasar_add_app(psrzap     phasar::rfi phasar::io)
+phasar_add_app(psrrm      phasar::pol phasar::io)
 phasar_add_app(psrtoa     phasar::timing phasar::io)
 
 if(PHASAR_WITH_PGPLOT)

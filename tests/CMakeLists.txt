@@ -10,6 +10,7 @@ add_executable(phasar_unit_tests
     unit/test_ops.cpp
     unit/test_rfi.cpp
     unit/test_timing.cpp
+    unit/test_pol.cpp
     golden/test_golden_pam.cpp
     golden/test_golden_toa.cpp
 )
@@ -17,6 +18,7 @@ add_executable(phasar_unit_tests
 target_link_libraries(phasar_unit_tests
     PRIVATE
         phasar::timing
+        phasar::pol
         phasar::rfi
         phasar::ops
         phasar::io

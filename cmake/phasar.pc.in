@@ -7,6 +7,6 @@ Name: phasar
 Description: Modern C++17 pulsar folded-archive processing library
 Version: @PROJECT_VERSION@
 Requires.private: cfitsio
-Libs: -L${libdir} -lphasar_timing -lphasar_rfi -lphasar_ops -lphasar_io -lphasar_core
+Libs: -L${libdir} -lphasar_timing -lphasar_pol -lphasar_rfi -lphasar_ops -lphasar_io -lphasar_core
 Libs.private: @PHASAR_PC_LIBS_PRIVATE@
 Cflags: -I${includedir}

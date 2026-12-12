@@ -116,6 +116,7 @@ cpack -G TXZ   # 便携压缩包
 | `psrzap` | `paz`, `psrzap` | 自动（`--median`/`--iqr`/`--sum-threshold`）与手动 RFI 屏蔽 |
 | `psrmerge` / `psrsplit` | `psradd`, `psrsplit` | 按时间或频率维度拼接与切分档案 |
 | `psrtoa` | `pat` | 傅里叶域（Taylor 1992）测时，内置纯 C++ Polyco / tempo2 切比雪夫相位预测器 |
+| `psrrm` | `rmfit` | 旋转测量（RM）搜索与四偏振档案的法拉第改正 |
 | `psrplot` | `pav`, `psrplot` | 输出 `/SDL` 交互窗口或出版级 PDF / PNG / LaTeX / PS 图 |
 
 ### 常用示例
@@ -151,7 +152,8 @@ psrplot obs.fits -D --kind summary -o fig.pdf   # 原生矢量 PDF
 psrplot obs.fits -D --kind pol -o pol.png       # 抗锯齿 PNG（Stokes I/L/V + PA）
 psrplot obs.fits -D --kind profile -o prof.tex  # 原生 LaTeX 源码
 
-# 精细日志控制（始终输出到 stderr，不影响 stdout）
+# 精细日志控制（始终输出到 stderr；每行带 [文件:函数@行] 位置标签；
+# 失败由抛点记录一次 error 日志，不重复刷屏）
 psrprocess -v obs.fits -D -o out.fits
 psrprocess --log-level=io.psrfits:debug,ops:info --log-file=run.log obs.fits -D -F -T -p -o out.fits
 ```
@@ -209,5 +211,6 @@ g++ -std=c++17 main.cpp -o my_app $(pkg-config --cflags --libs --static phasar)
 | **Phase 1C** | `phasar_rfi`（`TimeFrequencyMask`、中值、IQR、二维 SumThreshold）、`zap` | 已完成 |
 | **Phase 1.5** | 内置 C11 PGPLOT + `phasar_plot`（`summary`、`profile`、`pol`、`freq`、`time`、`dynspec`）+ `phasar plot` | 已完成 |
 | **Phase 2A** | `phasar_timing`：纯 C++ `PolycoPredictor`（TEMPO1）+ `Chebyshev2DPredictor`（tempo2 ChebyModelSet）+ Taylor (1992) 傅里叶域测时 + `psrtoa`；黄金验证对标本机 `pat -A PGS` | 已完成 |
-| **Phase 2B** | `phasar_pol`（Stokes/RM/定标）、`pybind11` 零拷贝 Python 绑定 | 规划中 |
+| **Phase 2B** | `phasar_pol`：PSRCHIVE 精确一致的 `Coherence ↔ Stokes` 基变换（线/圆馈源）、差分 `defaraday` 去法拉第、RM synthesis + `psrrm` | 已完成 |
+| **Phase 2C** | 噪声管/通量定标（`psrcal`）、`pybind11` 零拷贝 Python 绑定 | 规划中 |
 | **Phase 3** | `phasar_gui`（Dear ImGui + ImPlot 交互工作台）、Ceres 偏振测量方程引擎、按需扩展其他格式编解码器 | 规划中 |
