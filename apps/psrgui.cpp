@@ -747,10 +747,40 @@ int main(int argc, char** argv) {
                                                 ImPlotCond_Always);
                         // Explicit bounds: rows -> Y (subint) [-0.5, nsub-0.5],
                         // cols -> X (channel) [-0.5, nchan-0.5].
+                        // pazi-style zapped rendering: derive the colour range
+                        // from VALID cells only (so the remaining data keeps
+                        // its contrast) and draw flagged cells as a flat
+                        // mid-tone band instead of a black hole -- matching
+                        // how pazi renders zapped channels in its phase plots.
+                        static std::vector<float> ds_display;
+                        ds_display.resize(view.nsub * view.nchan);
+                        std::vector<float> ds_valid;
+                        ds_valid.reserve(ds_display.size());
+                        for (std::size_t is = 0; is < view.nsub; ++is) {
+                            const std::size_t row = view.nsub - 1 - is;
+                            for (std::size_t ic = 0; ic < view.nchan; ++ic) {
+                                const std::size_t idx = row * view.nchan + ic;
+                                if (arch->weight(is, ic) > 0.0f) {
+                                    ds_display[idx] = view.dyn_spectrum[idx];
+                                    ds_valid.push_back(view.dyn_spectrum[idx]);
+                                } else {
+                                    ds_display[idx] = 0.0f;  // fixed up below
+                                }
+                            }
+                        }
                         double ds_lo = 0.0, ds_hi = 1.0;
-                        robust_color_range(view.dyn_spectrum, 0.0, 1.0, ds_lo, ds_hi);
+                        robust_color_range(ds_valid, 0.0, 1.0, ds_lo, ds_hi);
+                        const float ds_flat = static_cast<float>(0.5 * (ds_lo + ds_hi));
+                        for (std::size_t is = 0; is < view.nsub; ++is) {
+                            const std::size_t row = view.nsub - 1 - is;
+                            for (std::size_t ic = 0; ic < view.nchan; ++ic) {
+                                if (arch->weight(is, ic) <= 0.0f) {
+                                    ds_display[row * view.nchan + ic] = ds_flat;
+                                }
+                            }
+                        }
                         ImPlot::PushColormap(afmhot);
-                        ImPlot::PlotHeatmap("##rms", view.dyn_spectrum.data(),
+                        ImPlot::PlotHeatmap("##rms", ds_display.data(),
                                             static_cast<int>(view.nsub),
                                             static_cast<int>(view.nchan),
                                             ds_lo, ds_hi, nullptr,
