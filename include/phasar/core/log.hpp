@@ -1,0 +1,50 @@
+#pragma once
+
+#include <optional>
+#include <string>
+#include <string_view>
+
+namespace phasar::log {
+
+enum class Level {
+    Trace,
+    Debug,
+    Info,
+    Warn,
+    Error,
+    Off,
+};
+
+struct Config {
+    Level       default_level = Level::Warn; // Library default stays quiet; CLI sets Info.
+    bool        color         = true;
+    std::string log_file;                    // Optional rotating file sink path.
+    std::string pattern       = "[%Y-%m-%d %H:%M:%S.%e] [%^%-5l%$] [%-10n] %v";
+};
+
+/// Initialize or reconfigure Phasar's logging sinks (always writes to stderr, never stdout).
+/// Thread-safe and idempotent.
+void init(const Config& cfg = {});
+
+/// Set the default log level across all Phasar module loggers.
+void set_level(Level level);
+
+/// Override the log level for a single module (e.g. "io.psrfits", "ops", "core").
+void set_module_level(std::string_view module, Level level);
+
+/// Parse a spec string such as "debug" or "io.psrfits:debug,ops:warn" and apply it.
+/// Throws phasar::Error(InvalidArgument) on malformed input.
+void configure_levels(std::string_view spec);
+
+/// Parse a level name (case-insensitive: trace/debug/info/warn/warning/error/off).
+std::optional<Level> parse_level(std::string_view text) noexcept;
+
+std::string_view to_string(Level level) noexcept;
+
+/// Emit a pre-formatted log line through a named module logger.
+void write(std::string_view module, Level level, std::string_view message);
+
+/// Flush all active sinks.
+void flush();
+
+} // namespace phasar::log

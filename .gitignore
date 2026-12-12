@@ -1,0 +1,22 @@
+# Build directories
+build/
+out/
+cmake-build-*/
+
+# IDE & tooling
+.vscode/
+.idea/
+.cache/
+.clice/
+.claude/settings.local.json
+compile_commands.json
+
+# Packaging & temp files
+*.deb
+*.rpm
+*.tar.gz
+*.tar.xz
+*.dmg
+*.log
+*.tmp
+.DS_Store
