@@ -1,13 +1,13 @@
 # [L4] _phasar — pybind11 zero-copy NumPy extension module
 #
-# Uses the jue-project Python/pybind11 CMake helpers (cmake/JuePython.cmake,
-# cmake/JuePybind.cmake): interpreter discovery, NumPy include probing, the
-# JUE_PYTHON_DIR install destination, and the pybind11_add_module wrapper.
+# Uses the jue-project Python/pybind11 CMake helpers (cmake/PhasarPython.cmake,
+# cmake/PhasarPybind.cmake): interpreter discovery, NumPy include probing, the
+# PHASAR_PYTHON_DIR install destination, and the pybind11_add_module wrapper.
 
-include(${PROJECT_SOURCE_DIR}/cmake/JuePython.cmake)
-include(${PROJECT_SOURCE_DIR}/cmake/JuePybind.cmake)
+include(${PROJECT_SOURCE_DIR}/cmake/PhasarPython.cmake)
+include(${PROJECT_SOURCE_DIR}/cmake/PhasarPybind.cmake)
 
-JUE_PYBIND_MAKE(_phasar
+PHASAR_PYBIND_MAKE(_phasar
     SOURCES psrmodule.cpp
     LINK_LIBS
         phasar::pol
@@ -29,5 +29,5 @@ endif()
 
 # Install the importable package: _phasar.<abi>.so + phasar/__init__.py
 install(FILES "${PROJECT_SOURCE_DIR}/python/phasar/__init__.py"
-    DESTINATION "${JUE_PYTHON_DIR}/phasar" COMPONENT python
+    DESTINATION "${PHASAR_PYTHON_DIR}/phasar" COMPONENT python
 )

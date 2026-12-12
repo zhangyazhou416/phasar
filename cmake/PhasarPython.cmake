@@ -7,13 +7,13 @@ set(__INCLUDED_JUE_PYTHON_CMAKE TRUE)
 # include(CMakeOverloads)  # not available in this project; use standard find_package
 
 # Default minimum Python version (can be overridden before including this file)
-if(NOT DEFINED JUE_PYTHON_MIN_VERSION)
-    set(JUE_PYTHON_MIN_VERSION 3.6)
+if(NOT DEFINED PHASAR_PYTHON_MIN_VERSION)
+    set(PHASAR_PYTHON_MIN_VERSION 3.6)
 endif()
 
 define_property(
     GLOBAL
-    PROPERTY JUE_PYTHON_VENDOR_DEPS
+    PROPERTY PHASAR_PYTHON_VENDOR_DEPS
     BRIEF_DOCS "JUE Python module dependencies"
     FULL_DOCS "JUE Python module dependencies"
 )
@@ -29,10 +29,10 @@ define_property(
 if(NOT DEFINED Python_EXECUTABLE AND DEFINED PYTHON_EXECUTABLE)
     set(Python_EXECUTABLE "${PYTHON_EXECUTABLE}"
         CACHE FILEPATH "Path to the Python interpreter" FORCE)
-    set(_jue_python_user_specified TRUE)
+    set(_python_python_user_specified TRUE)
 endif()
 
-if(_jue_python_user_specified)
+if(_python_python_user_specified)
     message(STATUS "Python: user-specified interpreter ${Python_EXECUTABLE}")
 endif()
 
@@ -123,7 +123,7 @@ target_link_libraries(Python::NumPy INTERFACE Python::Module)
 # - cmd an additional command to run
 # - have the result variable to set
 # #######################################################################
-macro(JUE_PYTHON_CHECK_MODULE_RAW desc python_code have)
+macro(PHASAR_PYTHON_CHECK_MODULE_RAW desc python_code have)
     execute_process(
         COMMAND ${PYTHON_EXECUTABLE} -c "${python_code}"
         OUTPUT_QUIET ERROR_QUIET
@@ -136,9 +136,9 @@ macro(JUE_PYTHON_CHECK_MODULE_RAW desc python_code have)
         message(STATUS "Python checking for ${desc} - not found")
         set(${have} FALSE)
     endif()
-endmacro(JUE_PYTHON_CHECK_MODULE_RAW)
+endmacro(PHASAR_PYTHON_CHECK_MODULE_RAW)
 
-macro(JUE_PYTHON_CHECK_MODULE)
+macro(PHASAR_PYTHON_CHECK_MODULE)
     set(singleValueArgs DESC MODULE CHECK VAR)
     cmake_parse_arguments(CHECK_MODULE "" "${singleValueArgs}" "" ${ARGN})
 
@@ -153,7 +153,7 @@ macro(JUE_PYTHON_CHECK_MODULE)
         set(CHECK_MODULE_CHECK ${CHECK_MODULE_MODULE})
     endif()
 
-    jue_python_check_module_raw(
+    python_python_check_module_raw(
         "${CHECK_MODULE_DESC}"
         "
 #########################################
@@ -169,16 +169,16 @@ except: pass
     if(${CHECK_MODULE_VAR})
         REGISTER_EXTERNAL_PYTHON_COMPONENT(${CHECK_MODULE_MODULE})
     endif()
-endmacro(JUE_PYTHON_CHECK_MODULE)
+endmacro(PHASAR_PYTHON_CHECK_MODULE)
 
 function(REGISTER_EXTERNAL_PYTHON_COMPONENT module)
-    get_property(JUE_PYTHON_EXTERNALS_SET GLOBAL PROPERTY JUE_PYTHON_VENDOR_DEPS SET)
+    get_property(PHASAR_PYTHON_EXTERNALS_SET GLOBAL PROPERTY PHASAR_PYTHON_VENDOR_DEPS SET)
 
-    if(JUE_PYTHON_EXTERNALS_SET)
-        get_property(JUE_PYTHON_EXTERNALS GLOBAL PROPERTY JUE_PYTHON_VENDOR_DEPS)
-        set_property(GLOBAL PROPERTY JUE_PYTHON_VENDOR_DEPS ${module} ${JUE_PYTHON_EXTERNALS})
+    if(PHASAR_PYTHON_EXTERNALS_SET)
+        get_property(PHASAR_PYTHON_EXTERNALS GLOBAL PROPERTY PHASAR_PYTHON_VENDOR_DEPS)
+        set_property(GLOBAL PROPERTY PHASAR_PYTHON_VENDOR_DEPS ${module} ${PHASAR_PYTHON_EXTERNALS})
     else()
-        set_property(GLOBAL PROPERTY JUE_PYTHON_VENDOR_DEPS ${module})
+        set_property(GLOBAL PROPERTY PHASAR_PYTHON_VENDOR_DEPS ${module})
     endif()
 endfunction()
 
@@ -220,40 +220,40 @@ else() # assuming MinGW toolchain or linux
 endif()
 
 # #######################################################################
-# Sets the python installation directory JUE_PYTHON_DIR
+# Sets the python installation directory PHASAR_PYTHON_DIR
 # From https://github.com/pothosware/SoapySDR/tree/master/python
 # https://github.com/pothosware/SoapySDR/blob/master/LICENSE_1_0.txt
 #
-# JUE_PYTHON_DIR is auto-detected from the found Python interpreter's
+# PHASAR_PYTHON_DIR is auto-detected from the found Python interpreter's
 # own site-packages path. This means:
 #   - cmake -DPython_EXECUTABLE=/path/to/conda/python  → installs to conda site-packages
 #   - cmake ..                                          → installs to system Python site-packages
 #
 # Users may override it:
-#   cmake -DJUE_PYTHON_DIR=/custom/absolute/path ..
+#   cmake -DPHASAR_PYTHON_DIR=/custom/absolute/path ..
 # #######################################################################
 
 # Phasar adaptation: default to a PREFIX-RELATIVE site-packages so that
 # `cmake --install --prefix <staging>` and CPack keep working. Pass an
-# absolute -DJUE_PYTHON_DIR=<path> to install directly into the active
-# interpreter environment (conda/venv), preserving the original jue behavior.
-if(NOT DEFINED JUE_PYTHON_DIR)
-    set(JUE_PYTHON_DIR "lib/python${PYTHON_SHORT_VER}/site-packages" CACHE PATH
+# absolute -DPHASAR_PYTHON_DIR=<path> to install directly into the active
+# interpreter environment (conda/venv), preserving the original python behavior.
+if(NOT DEFINED PHASAR_PYTHON_DIR)
+    set(PHASAR_PYTHON_DIR "lib/python${PYTHON_SHORT_VER}/site-packages" CACHE PATH
         "Python module installation directory (relative to CMAKE_INSTALL_PREFIX, or absolute)")
-    message(STATUS "JUE_PYTHON_DIR (default): ${JUE_PYTHON_DIR}")
+    message(STATUS "PHASAR_PYTHON_DIR (default): ${PHASAR_PYTHON_DIR}")
 else()
     # User-specified: normalize and cache.
-    file(TO_CMAKE_PATH "${JUE_PYTHON_DIR}" _jue_python_dir_user)
-    set(JUE_PYTHON_DIR "${_jue_python_dir_user}" CACHE PATH
+    file(TO_CMAKE_PATH "${PHASAR_PYTHON_DIR}" _python_python_dir_user)
+    set(PHASAR_PYTHON_DIR "${_python_python_dir_user}" CACHE PATH
         "Python module installation directory (absolute path)")
-    message(STATUS "JUE_PYTHON_DIR (user): ${JUE_PYTHON_DIR}")
+    message(STATUS "PHASAR_PYTHON_DIR (user): ${PHASAR_PYTHON_DIR}")
 endif()
 
 # #######################################################################
 # Create an always-built target with a unique name
-# Usage: JUE_UNIQUE_TARGET(<description> <dependencies list>)
+# Usage: PHASAR_UNIQUE_TARGET(<description> <dependencies list>)
 # #######################################################################
-function(JUE_UNIQUE_TARGET desc)
+function(PHASAR_UNIQUE_TARGET desc)
     file(RELATIVE_PATH reldir ${PROJECT_BINARY_DIR} ${CMAKE_CURRENT_BINARY_DIR})
     execute_process(
         COMMAND ${PYTHON_EXECUTABLE} -c "import re, hashlib
@@ -262,22 +262,22 @@ print(re.sub(r'\\W', '_', r'${desc} ${reldir} ' + unique))"
         OUTPUT_VARIABLE _target
         OUTPUT_STRIP_TRAILING_WHITESPACE)
     add_custom_target(${_target} ALL DEPENDS ${ARGN})
-endfunction(JUE_UNIQUE_TARGET)
+endfunction(PHASAR_UNIQUE_TARGET)
 
 # #######################################################################
 # Install python sources (also builds and installs byte-compiled python)
 # #######################################################################
-function(JUE_PYTHON_INSTALL)
-    cmake_parse_arguments(JUE_PYTHON_INSTALL "" "DESTINATION"
+function(PHASAR_PYTHON_INSTALL)
+    cmake_parse_arguments(PHASAR_PYTHON_INSTALL "" "DESTINATION"
         "FILES;PROGRAMS;DIRECTORY;DEPENDS" ${ARGN})
 
     # ###################################################################
-    if(JUE_PYTHON_INSTALL_FILES)
+    if(PHASAR_PYTHON_INSTALL_FILES)
         # ###################################################################
         install(
-            FILES ${JUE_PYTHON_INSTALL_FILES}
-            DESTINATION ${JUE_PYTHON_INSTALL_DESTINATION}
-            ${JUE_PYTHON_INSTALL_UNPARSED_ARGUMENTS})
+            FILES ${PHASAR_PYTHON_INSTALL_FILES}
+            DESTINATION ${PHASAR_PYTHON_INSTALL_DESTINATION}
+            ${PHASAR_PYTHON_INSTALL_UNPARSED_ARGUMENTS})
 
         if(ENABLE_TESTING)
             # pyc files are generated in the build directory to support testing
@@ -286,7 +286,7 @@ function(JUE_PYTHON_INSTALL)
             unset(pysrcfiles)
             unset(pycfiles)
 
-            foreach(pyfile ${JUE_PYTHON_INSTALL_FILES})
+            foreach(pyfile ${PHASAR_PYTHON_INSTALL_FILES})
                 get_filename_component(pyfile ${pyfile} ABSOLUTE)
                 list(APPEND pysrcfiles ${pyfile})
 
@@ -310,28 +310,28 @@ function(JUE_PYTHON_INSTALL)
                 file(MAKE_DIRECTORY ${pygen_path})
             endforeach(pyfile)
 
-            if(NOT JUE_PYTHON_INSTALL_DEPENDS)
-                set(JUE_PYTHON_INSTALL_DEPENDS ${pysrcfiles})
+            if(NOT PHASAR_PYTHON_INSTALL_DEPENDS)
+                set(PHASAR_PYTHON_INSTALL_DEPENDS ${pysrcfiles})
             endif()
 
             # the command to generate the pyc files
             add_custom_command(
-                DEPENDS ${JUE_PYTHON_INSTALL_DEPENDS}
+                DEPENDS ${PHASAR_PYTHON_INSTALL_DEPENDS}
                 OUTPUT ${pycfiles}
                 COMMAND ${PYTHON_EXECUTABLE} ${PROJECT_BINARY_DIR}/python_compile_helper.py
                 ${pysrcfiles} ${pycfiles})
             set(python_install_gen_targets ${pycfiles})
 
-            jue_unique_target("pygen" ${python_install_gen_targets})
+            python_unique_target("pygen" ${python_install_gen_targets})
         endif(ENABLE_TESTING)
 
     # ###################################################################
-    elseif(JUE_PYTHON_INSTALL_DIRECTORY)
+    elseif(PHASAR_PYTHON_INSTALL_DIRECTORY)
         # ###################################################################
         install(
-            DIRECTORY ${JUE_PYTHON_INSTALL_DIRECTORY}
-            DESTINATION ${JUE_PYTHON_INSTALL_DESTINATION}
-            ${JUE_PYTHON_INSTALL_UNPARSED_ARGUMENTS})
+            DIRECTORY ${PHASAR_PYTHON_INSTALL_DIRECTORY}
+            DESTINATION ${PHASAR_PYTHON_INSTALL_DESTINATION}
+            ${PHASAR_PYTHON_INSTALL_UNPARSED_ARGUMENTS})
 
         if(ENABLE_TESTING)
             # pyc files are generated in the build directory to support testing
@@ -340,7 +340,7 @@ function(JUE_PYTHON_INSTALL)
             # #############################################
             unset(pysrcfiles)
 
-            foreach(pydir ${JUE_PYTHON_INSTALL_DIRECTORY})
+            foreach(pydir ${PHASAR_PYTHON_INSTALL_DIRECTORY})
                 file(GLOB_RECURSE pysrcfiles_tmp "${pydir}/*.py")
                 list(APPEND pysrcfiles ${pysrcfiles_tmp})
             endforeach(pydir)
@@ -403,11 +403,11 @@ function(JUE_PYTHON_INSTALL)
                 list(SORT pygen_path_targets)
             endforeach(pygen_path)
 
-            jue_unique_target("pygen" ${python_install_gen_targets})
+            python_unique_target("pygen" ${python_install_gen_targets})
         endif(ENABLE_TESTING)
 
     # ###################################################################
-    elseif(JUE_PYTHON_INSTALL_PROGRAMS)
+    elseif(PHASAR_PYTHON_INSTALL_PROGRAMS)
         # ###################################################################
         set(pyexe_native "/usr/bin/env ${PYTHON_EXECUTABLE}")
 
@@ -415,7 +415,7 @@ function(JUE_PYTHON_INSTALL)
             set(pyexe_native "/usr/bin/env python")
         endif()
 
-        foreach(pyfile ${JUE_PYTHON_INSTALL_PROGRAMS})
+        foreach(pyfile ${PHASAR_PYTHON_INSTALL_PROGRAMS})
             get_filename_component(pyfile_name ${pyfile} NAME)
             get_filename_component(pyfile ${pyfile} ABSOLUTE)
             string(REPLACE "${PROJECT_SOURCE_DIR}" "${PROJECT_BINARY_DIR}" pyexefile
@@ -437,13 +437,13 @@ function(JUE_PYTHON_INSTALL)
             install(
                 PROGRAMS ${pyexefile}
                 RENAME ${pyfile_name}
-                DESTINATION ${JUE_PYTHON_INSTALL_DESTINATION}
-                ${JUE_PYTHON_INSTALL_UNPARSED_ARGUMENTS})
+                DESTINATION ${PHASAR_PYTHON_INSTALL_DESTINATION}
+                ${PHASAR_PYTHON_INSTALL_UNPARSED_ARGUMENTS})
         endforeach(pyfile)
 
-        jue_unique_target("pygen" ${python_install_gen_targets})
+        python_unique_target("pygen" ${python_install_gen_targets})
     endif()
-endfunction(JUE_PYTHON_INSTALL)
+endfunction(PHASAR_PYTHON_INSTALL)
 
 # #######################################################################
 # Write the python helper script that generates byte code files
@@ -459,7 +459,7 @@ for src, gen in zip(srcs, gens):
 ")
 
 
-function(gen_py_projueam_launcher)
+function(gen_py_propythonam_launcher)
     set(MULTI_ARGS PROGRAMS)
     cmake_parse_arguments(GEN_PY "" "${SINGLE_ARGS}" "${MULTI_ARGS}" ${ARGN})
 
@@ -472,7 +472,7 @@ function(gen_py_projueam_launcher)
         )
         install(PROGRAMS
             ${CMAKE_BINARY_DIR}/${GEN_PY_PROJUEAM}.sh
-            DESTINATION ${JUE_RUNTIME_DIR}
+            DESTINATION ${PHASAR_RUNTIME_DIR}
         )
     endforeach()
 endfunction()
