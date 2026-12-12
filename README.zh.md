@@ -106,49 +106,49 @@ cpack -G TXZ   # 便携压缩包
 
 ## 命令行快速上手
 
-统一入口 `phasar` + 直观子命令，替代原版 50+ 缩写工具：
+独立 `psr*` 可执行程序（`apps/psr*.cpp` 与 `bin/psr*` 一一对应）：
 
-| 子命令 | 对标 PSRCHIVE 旧工具 | 核心功能 |
+| 可执行程序 | 对标 PSRCHIVE 旧工具 | 核心功能 |
 | :--- | :--- | :--- |
-| `phasar inspect` | `vap`, `psrstat`, `vip` | 快速查看头信息、维度与物理状态（表格 / `--json`） |
-| `phasar edit` | `psredit` | 修改元数据与状态（`dm`/`rm`/`name`/`freq`/`bw`/`state`/`scale` 等） |
-| `phasar process` | `pam`, `psrsh` | 消色散、时/频/偏振/相位压缩（`-D -F -T -p -b`）、基线扣除、JSON 管线 |
-| `phasar zap` | `paz`, `psrzap` | 自动（`--median`/`--iqr`/`--sum-threshold`）与手动 RFI 屏蔽 |
-| `phasar merge` / `split` | `psradd`, `psrsplit` | 按时间或频率维度拼接与切分档案 |
-| `phasar plot` | `pav`, `psrplot` | 输出 `/SDL` 交互窗口或出版级 PDF / PNG / LaTeX / PS 图 |
+| `psrinspect` | `vap`, `psrstat`, `vip` | 快速查看头信息、维度与物理状态（表格 / `--json`） |
+| `psredit` | `psredit` | 修改元数据与状态（`dm`/`rm`/`name`/`freq`/`bw`/`state`/`scale` 等） |
+| `psrprocess` | `pam`, `psrsh` | 消色散、时/频/偏振/相位压缩（`-D -F -T -p -b`）、基线扣除、JSON 管线 |
+| `psrzap` | `paz`, `psrzap` | 自动（`--median`/`--iqr`/`--sum-threshold`）与手动 RFI 屏蔽 |
+| `psrmerge` / `psrsplit` | `psradd`, `psrsplit` | 按时间或频率维度拼接与切分档案 |
+| `psrplot` | `pav`, `psrplot` | 输出 `/SDL` 交互窗口或出版级 PDF / PNG / LaTeX / PS 图 |
 
 ### 常用示例
 
 ```bash
 # 快速仅头检查（不分配/读取轮廓样本数据）
-phasar inspect obs.fits
-phasar -q inspect --json obs.fits | jq '.shape'
+psrinspect obs.fits
+psrinspect -q --json obs.fits | jq '.shape'
 
 # 修改 DM 与脉冲星名称
-phasar edit obs.fits -c dm=26.764,name=J0437-4715 -o obs_fixed.fits
+psredit obs.fits -c dm=26.764,name=J0437-4715 -o obs_fixed.fits
 
 # 消色散 + 频压 + 时压 + 偏振压（等价于 pam -DFTp）
-phasar process obs.fits -D -F -T -p -o obs.DFTp
+psrprocess obs.fits -D -F -T -p -o obs.DFTp
 
 # 执行声明式 JSON 批处理管线
-phasar process obs.fits --pipeline recipe.json -o obs.proc.fits
+psrprocess obs.fits --pipeline recipe.json -o obs.proc.fits
 
 # 自动 + 手动 RFI 消干扰
-phasar zap obs.fits --edge 0.05 --freq 1200:1220 --iqr --sum-threshold -e zap
+psrzap obs.fits --edge 0.05 --freq 1200:1220 --iqr --sum-threshold -e zap
 
 # 按时间或频率拼接 / 拆分
-phasar merge part1.fits part2.fits -o combined.fits
-phasar split combined.fits --nsub 4 -o chunk
+psrmerge part1.fits part2.fits -o combined.fits
+psrsplit combined.fits --nsub 4 -o chunk
 
 # 绘图（原生 SDL 窗口或出版级矢量/光栅文件）
-phasar plot obs.fits -D                             # 弹 /SDL 窗（2x2 总览图）
-phasar plot obs.fits -D --kind summary -o fig.pdf   # 原生矢量 PDF
-phasar plot obs.fits -D --kind pol -o pol.png       # 抗锯齿 PNG（Stokes I/L/V + PA）
-phasar plot obs.fits -D --kind profile -o prof.tex  # 原生 LaTeX 源码
+psrplot obs.fits -D                             # 弹 /SDL 窗（2x2 总览图）
+psrplot obs.fits -D --kind summary -o fig.pdf   # 原生矢量 PDF
+psrplot obs.fits -D --kind pol -o pol.png       # 抗锯齿 PNG（Stokes I/L/V + PA）
+psrplot obs.fits -D --kind profile -o prof.tex  # 原生 LaTeX 源码
 
 # 精细日志控制（始终输出到 stderr，不影响 stdout）
-phasar -v process obs.fits -D -o out.fits
-phasar --log-level=io.psrfits:debug,ops:info --log-file=run.log process obs.fits -DFTp -o out.fits
+psrprocess -v obs.fits -D -o out.fits
+psrprocess --log-level=io.psrfits:debug,ops:info --log-file=run.log obs.fits -D -F -T -p -o out.fits
 ```
 
 ---

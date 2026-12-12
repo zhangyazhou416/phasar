@@ -106,49 +106,49 @@ cpack -G TXZ   # Portable tarball
 
 ## CLI Quick Start
 
-Single unified `phasar` executable replacing legacy abbreviated tools:
+Standalone `psr*` executables (`apps/psr*.cpp` maps 1:1 to `bin/psr*`):
 
-| Subcommand | Replaces | Description |
+| Executable | Replaces | Description |
 | :--- | :--- | :--- |
-| `phasar inspect` | `vap`, `psrstat`, `vip` | Inspect header metadata and physical state (tabular or `--json`) |
-| `phasar edit` | `psredit` | Edit metadata fields (`dm`, `rm`, `name`, `freq`, `bw`, `state`, `scale`, ...) |
-| `phasar process` | `pam`, `psrsh` | Dedisperse, scrunch (`-D -F -T -p -b`), baseline removal, JSON recipes |
-| `phasar zap` | `paz`, `psrzap` | Automatic (`--median`, `--iqr`, `--sum-threshold`) and manual RFI excision |
-| `phasar merge` / `split` | `psradd`, `psrsplit` | Concatenate or split archives in time or frequency |
-| `phasar plot` | `pav`, `psrplot` | Publication PDF/PNG/LaTeX or `/SDL` interactive window |
+| `psrinspect` | `vap`, `psrstat`, `vip` | Inspect header metadata and physical state (tabular or `--json`) |
+| `psredit` | `psredit` | Edit metadata fields (`dm`, `rm`, `name`, `freq`, `bw`, `state`, `scale`, ...) |
+| `psrprocess` | `pam`, `psrsh` | Dedisperse, scrunch (`-D -F -T -p -b`), baseline removal, JSON recipes |
+| `psrzap` | `paz`, `psrzap` | Automatic (`--median`, `--iqr`, `--sum-threshold`) and manual RFI excision |
+| `psrmerge` / `psrsplit` | `psradd`, `psrsplit` | Concatenate or split archives in time or frequency |
+| `psrplot` | `pav`, `psrplot` | Publication PDF/PNG/LaTeX or `/SDL` interactive window |
 
 ### Examples
 
 ```bash
 # Fast metadata-only inspection (does not load profile arrays)
-phasar inspect obs.fits
-phasar -q inspect --json obs.fits | jq '.shape'
+psrinspect obs.fits
+psrinspect -q --json obs.fits | jq '.shape'
 
 # Edit DM and source name
-phasar edit obs.fits -c dm=26.764,name=J0437-4715 -o obs_fixed.fits
+psredit obs.fits -c dm=26.764,name=J0437-4715 -o obs_fixed.fits
 
 # Dedisperse + frequency/time/polarization scrunch (equivalent to pam -DFTp)
-phasar process obs.fits -D -F -T -p -o obs.DFTp
+psrprocess obs.fits -D -F -T -p -o obs.DFTp
 
 # Run a declarative JSON processing pipeline
-phasar process obs.fits --pipeline recipe.json -o obs.proc.fits
+psrprocess obs.fits --pipeline recipe.json -o obs.proc.fits
 
 # Automatic + manual RFI zapping
-phasar zap obs.fits --edge 0.05 --freq 1200:1220 --iqr --sum-threshold -e zap
+psrzap obs.fits --edge 0.05 --freq 1200:1220 --iqr --sum-threshold -e zap
 
 # Merge / split archives
-phasar merge part1.fits part2.fits -o combined.fits
-phasar split combined.fits --nsub 4 -o chunk
+psrmerge part1.fits part2.fits -o combined.fits
+psrsplit combined.fits --nsub 4 -o chunk
 
 # Plotting (interactive /SDL window or publication files)
-phasar plot obs.fits -D                             # /SDL window (2x2 summary)
-phasar plot obs.fits -D --kind summary -o fig.pdf   # Native vector PDF
-phasar plot obs.fits -D --kind pol -o pol.png       # Anti-aliased PNG (I, L, V + PA)
-phasar plot obs.fits -D --kind profile -o prof.tex  # Native LaTeX
+psrplot obs.fits -D                             # /SDL window (2x2 summary)
+psrplot obs.fits -D --kind summary -o fig.pdf   # Native vector PDF
+psrplot obs.fits -D --kind pol -o pol.png       # Anti-aliased PNG (I, L, V + PA)
+psrplot obs.fits -D --kind profile -o prof.tex  # Native LaTeX
 
 # Fine-grained logging controls (always stderr)
-phasar -v process obs.fits -D -o out.fits
-phasar --log-level=io.psrfits:debug,ops:info --log-file=run.log process obs.fits -DFTp -o out.fits
+psrprocess -v obs.fits -D -o out.fits
+psrprocess --log-level=io.psrfits:debug,ops:info --log-file=run.log obs.fits -D -F -T -p -o out.fits
 ```
 
 ---

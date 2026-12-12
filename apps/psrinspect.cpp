@@ -1,4 +1,4 @@
-#include "commands.hpp"
+#include "common.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -14,9 +14,9 @@
 #include "phasar/io/codec.hpp"
 #include "phasar/io/fits_hdu_handler.hpp"
 
-namespace phasar::cli {
-
 namespace {
+
+using namespace phasar;
 
 std::vector<std::string> split_csv(const std::string& text) {
     std::vector<std::string> out;
@@ -90,11 +90,11 @@ nlohmann::json archive_to_json(const Archive& arch, const std::string& filename)
         {"nchan", arch.nchan()},
         {"nbin", arch.nbin()},
     };
-    j["freq_mhz"]     = arch.meta.centre_freq_mhz;
-    j["bw_mhz"]       = arch.meta.bandwidth_mhz;
-    j["length_sec"]   = arch.total_duration_sec();
-    j["start_mjd"]    = arch.meta.start_epoch.to_string(12);
-    j["state"]        = {
+    j["freq_mhz"]   = arch.meta.centre_freq_mhz;
+    j["bw_mhz"]     = arch.meta.bandwidth_mhz;
+    j["length_sec"] = arch.total_duration_sec();
+    j["start_mjd"]  = arch.meta.start_epoch.to_string(12);
+    j["state"]      = {
         {"pol_state", std::string(to_string(arch.state.pol_state))},
         {"flux_scale", std::string(to_string(arch.state.flux_scale))},
         {"dm", arch.state.dm},
@@ -119,33 +119,32 @@ nlohmann::json archive_to_json(const Archive& arch, const std::string& filename)
 
 } // namespace
 
-void register_inspect_command(CLI::App& app, const GlobalOptions& global) {
-    auto* sub = app.add_subcommand(
-        "inspect", "Inspect archive metadata and physical state (replaces vap/psrstat)");
+int main(int argc, char** argv) {
+    CLI::App app{"Inspect pulsar archive metadata and physical state (replaces vap/psrstat)",
+                 "psrinspect"};
+    phasar::cli::GlobalOptions global;
+    phasar::cli::add_global_options(app, global, "psrinspect");
 
-    auto files     = std::make_shared<std::vector<std::string>>();
-    auto cols_spec = std::make_shared<std::string>(
-        "file,name,nsub,npol,nchan,nbin,freq,bw,dm,length,state,dedisp");
-    auto as_json   = std::make_shared<bool>(false);
-    auto no_header = std::make_shared<bool>(false);
+    std::vector<std::string> files;
+    std::string cols_spec = "file,name,nsub,npol,nchan,nbin,freq,bw,dm,length,state,dedisp";
+    bool        as_json   = false;
+    bool        no_header = false;
 
-    sub->add_option("files", *files, "Input archive file(s)")->required();
-    sub->add_option("-c,--columns", *cols_spec,
-                    "Comma-separated fields (file,name,nsub,npol,nchan,nbin,freq,bw,dm,rm,"
-                    "length,mjd,state,scale,site,rcvr,be,dedisp,rmcorr,cal)");
-    sub->add_flag("--json", *as_json, "Emit structured JSON to stdout");
-    sub->add_flag("--no-header", *no_header, "Omit table header row");
+    app.add_option("files", files, "Input archive file(s)")->required();
+    app.add_option("-c,--columns", cols_spec,
+                   "Comma-separated fields (file,name,nsub,npol,nchan,nbin,freq,bw,dm,rm,"
+                   "length,mjd,state,scale,site,rcvr,be,dedisp,rmcorr,cal)");
+    app.add_flag("--json", as_json, "Emit structured JSON to stdout");
+    app.add_flag("--no-header", no_header, "Omit table header row");
 
-    sub->callback([&global, files, cols_spec, as_json, no_header]() {
-        apply_logging(global);
+    return phasar::cli::run_app(app, global, argc, argv, [&]() {
         const auto registry = io::CodecRegistry::create_default();
-
         io::ReadOptions ropt;
-        ropt.load_data = false; // Fast metadata-only read
+        ropt.load_data = false;
 
-        if (*as_json) {
+        if (as_json) {
             nlohmann::json arr = nlohmann::json::array();
-            for (const auto& f : *files) {
+            for (const auto& f : files) {
                 Archive arch = registry.load(f, ropt);
                 arr.push_back(archive_to_json(arch, f));
             }
@@ -153,13 +152,13 @@ void register_inspect_command(CLI::App& app, const GlobalOptions& global) {
             return;
         }
 
-        const auto fields = split_csv(*cols_spec);
+        const auto fields = split_csv(cols_spec);
         std::vector<std::vector<std::string>> table;
-        if (!*no_header) {
+        if (!no_header) {
             table.push_back(fields);
         }
 
-        for (const auto& f : *files) {
+        for (const auto& f : files) {
             Archive                  arch = registry.load(f, ropt);
             std::vector<std::string> row;
             row.reserve(fields.size());
@@ -178,14 +177,10 @@ void register_inspect_command(CLI::App& app, const GlobalOptions& global) {
 
         for (const auto& row : table) {
             for (std::size_t i = 0; i < row.size(); ++i) {
-                if (i > 0) {
-                    std::cout << "  ";
-                }
+                if (i > 0) std::cout << "  ";
                 std::cout << std::left << std::setw(static_cast<int>(widths[i])) << row[i];
             }
             std::cout << '\n';
         }
     });
 }
-
-} // namespace phasar::cli
