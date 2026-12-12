@@ -22,5 +22,7 @@ compile_commands.json
 .DS_Store
 *.out
 *.txt
-!CMakeLists.txt__pycache__/
+!CMakeLists.txt
+__pycache__/
 *.pyc
+*.ar
