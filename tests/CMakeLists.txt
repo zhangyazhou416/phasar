@@ -11,6 +11,7 @@ add_executable(phasar_unit_tests
     unit/test_rfi.cpp
     unit/test_timing.cpp
     unit/test_pol.cpp
+    unit/test_calibrator.cpp
     golden/test_golden_pam.cpp
     golden/test_golden_toa.cpp
 )

@@ -1,6 +1,7 @@
 # [L3] phasar_pol — Coherence/Stokes conversion, Faraday correction, RM synthesis
 
 add_library(phasar_pol
+    calibrator.cpp
     stokes.cpp
     faraday.cpp
 )
