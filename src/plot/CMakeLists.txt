@@ -1,6 +1,7 @@
 # [L4] phasar_plot — Publication & interactive plotting backed by vendored C11 PGPLOT
 
 add_library(phasar_plot
+    pg.cpp
     pgplot_canvas.cpp
     plotter.cpp
     $<TARGET_OBJECTS:phasar_pgplot_objs>
