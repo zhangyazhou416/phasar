@@ -3,6 +3,7 @@ add_subdirectory(core)
 add_subdirectory(io)
 add_subdirectory(ops)
 add_subdirectory(rfi)
+add_subdirectory(timing)
 
 if(PHASAR_WITH_PGPLOT)
     add_subdirectory(plot)

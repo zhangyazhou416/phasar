@@ -203,5 +203,6 @@ g++ -std=c++17 main.cpp -o my_app $(pkg-config --cflags --libs --static phasar)
 | **Phase 1B** | `phasar_ops` (PocketFFT/FFTW3f, `rotate`, `dedisperse`, `f/t/p/bscrunch`, `baseline`, `merge`/`split`, JSON `pipeline`), golden `pam` regression | Done |
 | **Phase 1C** | `phasar_rfi` (`TimeFrequencyMask`, median, IQR, 2D SumThreshold), `zap` | Done |
 | **Phase 1.5** | Vendored C11 PGPLOT + `phasar_plot` (`summary`, `profile`, `pol`, `freq`, `time`, `dynspec`) + `phasar plot` | Done |
-| **Phase 2** | `phasar_timing` (pure C++ Polyco/T2Predict + PGS/FDM TOAs), `phasar_pol` (Stokes/RM/calibration), `pybind11` zero-copy NumPy package | Planned |
+| **Phase 2A** | `phasar_timing`: pure C++ `PolycoPredictor` (TEMPO1) + `Chebyshev2DPredictor` (tempo2 ChebyModelSet) + Taylor (1992) Fourier-domain TOA fit + `psrtoa`; golden-verified against `pat -A PGS` | Done |
+| **Phase 2B** | `phasar_pol` (Stokes/RM/calibration), `pybind11` zero-copy NumPy package | Planned |
 | **Phase 3** | `phasar_gui` (Dear ImGui + ImPlot interactive workbench), Ceres measurement equation solver, optional additional format codecs | Planned |

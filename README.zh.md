@@ -115,6 +115,7 @@ cpack -G TXZ   # 便携压缩包
 | `psrprocess` | `pam`, `psrsh` | 消色散、时/频/偏振/相位压缩（`-D -F -T -p -b`）、基线扣除、JSON 管线 |
 | `psrzap` | `paz`, `psrzap` | 自动（`--median`/`--iqr`/`--sum-threshold`）与手动 RFI 屏蔽 |
 | `psrmerge` / `psrsplit` | `psradd`, `psrsplit` | 按时间或频率维度拼接与切分档案 |
+| `psrtoa` | `pat` | 傅里叶域（Taylor 1992）测时，内置纯 C++ Polyco / tempo2 切比雪夫相位预测器 |
 | `psrplot` | `pav`, `psrplot` | 输出 `/SDL` 交互窗口或出版级 PDF / PNG / LaTeX / PS 图 |
 
 ### 常用示例
@@ -203,5 +204,6 @@ g++ -std=c++17 main.cpp -o my_app $(pkg-config --cflags --libs --static phasar)
 | **Phase 1B** | `phasar_ops`（PocketFFT/FFTW3f、`rotate`、`dedisperse`、`f/t/p/bscrunch`、`baseline`、`merge`/`split`、JSON `pipeline`）、`pam` 黄金回归测试 | 已完成 |
 | **Phase 1C** | `phasar_rfi`（`TimeFrequencyMask`、中值、IQR、二维 SumThreshold）、`zap` | 已完成 |
 | **Phase 1.5** | 内置 C11 PGPLOT + `phasar_plot`（`summary`、`profile`、`pol`、`freq`、`time`、`dynspec`）+ `phasar plot` | 已完成 |
-| **Phase 2** | `phasar_timing`（纯 C++ Polyco/T2Predict + PGS/FDM 测时）、`phasar_pol`（Stokes/RM/定标）、`pybind11` 零拷贝 Python 绑定 | 规划中 |
+| **Phase 2A** | `phasar_timing`：纯 C++ `PolycoPredictor`（TEMPO1）+ `Chebyshev2DPredictor`（tempo2 ChebyModelSet）+ Taylor (1992) 傅里叶域测时 + `psrtoa`；黄金验证对标本机 `pat -A PGS` | 已完成 |
+| **Phase 2B** | `phasar_pol`（Stokes/RM/定标）、`pybind11` 零拷贝 Python 绑定 | 规划中 |
 | **Phase 3** | `phasar_gui`（Dear ImGui + ImPlot 交互工作台）、Ceres 偏振测量方程引擎、按需扩展其他格式编解码器 | 规划中 |

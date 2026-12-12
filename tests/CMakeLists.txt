@@ -9,11 +9,14 @@ add_executable(phasar_unit_tests
     unit/test_psrfits.cpp
     unit/test_ops.cpp
     unit/test_rfi.cpp
+    unit/test_timing.cpp
     golden/test_golden_pam.cpp
+    golden/test_golden_toa.cpp
 )
 
 target_link_libraries(phasar_unit_tests
     PRIVATE
+        phasar::timing
         phasar::rfi
         phasar::ops
         phasar::io
