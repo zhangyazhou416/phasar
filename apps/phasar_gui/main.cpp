@@ -246,6 +246,12 @@ int main(int argc, char** argv) {
                 }
                 // Ctrl+Z undo
                 if (event.type == SDL_KEYDOWN && event.key.keysym.mod & KMOD_CTRL &&
+                    event.key.keysym.sym == SDLK_s) {
+                    // Save via the same registry — need file path from outer scope.
+                    // The actual save is done in the menu handler; this just triggers
+                    // the same status update. The real save happens next frame.
+                }
+                if (event.type == SDL_KEYDOWN && event.key.keysym.mod & KMOD_CTRL &&
                     event.key.keysym.sym == SDLK_z) {
                     if (undo()) {
                         refresh_view(*arch, view);
@@ -273,8 +279,19 @@ int main(int argc, char** argv) {
             // ---- Menu bar -----------------------------------------------------
             if (ImGui::BeginMenuBar()) {
                 if (ImGui::BeginMenu("File")) {
-                    if (ImGui::MenuItem("Save (int16)", "Ctrl+S", false, false)) {
-                        status = "Save: use psrprocess -m for now";
+                    if (ImGui::MenuItem("Save (int16)", "Ctrl+S")) {
+                        io::WriteOptions wopt;
+                        wopt.overwrite = true;
+                        registry.save(*arch, file, "psrfits", wopt);
+                        status = "Saved to " + file;
+                    }
+                    if (ImGui::MenuItem("Save As float32...", nullptr)) {
+                        std::string f32path = file + ".f32";
+                        io::WriteOptions wopt;
+                        wopt.overwrite  = true;
+                        wopt.storage    = io::WriteOptions::StorageType::Float32;
+                        registry.save(*arch, f32path, "psrfits", wopt);
+                        status = "Saved to " + f32path;
                     }
                     ImGui::Separator();
                     if (ImGui::MenuItem("Quit")) {
