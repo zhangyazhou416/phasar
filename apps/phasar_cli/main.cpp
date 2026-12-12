@@ -59,6 +59,8 @@ int main(int argc, char** argv) {
 
     phasar::cli::register_inspect_command(app, global);
     phasar::cli::register_edit_command(app, global);
+    phasar::cli::register_process_command(app, global);
+    phasar::cli::register_merge_split_commands(app, global);
 
     try {
         app.parse(argc, argv);

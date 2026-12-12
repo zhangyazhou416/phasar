@@ -6,6 +6,10 @@ include(CMakeFindDependencyMacro)
 find_dependency(Threads)
 find_dependency(CFITSIO)
 
+if(@PHASAR_HAS_OPENMP@)
+    find_dependency(OpenMP COMPONENTS CXX)
+endif()
+
 if(@PHASAR_SPDLOG_SYSTEM@)
     find_dependency(spdlog)
 endif()

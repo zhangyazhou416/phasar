@@ -209,7 +209,9 @@ public:
 
         const std::string scale_str = flux_scale_to_fits_str(arch.state.flux_scale);
         const std::string pol_str   = pol_state_to_fits_str(arch.state.pol_state, arch.npol());
-        const double      ctr_freq  = arch.weighted_centre_freq_mhz();
+        const double      ctr_freq  = (arch.meta.centre_freq_mhz > 0.0)
+                                          ? arch.meta.centre_freq_mhz
+                                          : arch.weighted_centre_freq_mhz();
         const double      chan_bw =
             (arch.nchan() > 0) ? (arch.meta.bandwidth_mhz / static_cast<double>(arch.nchan())) : 0.0;
         const double tbin = (!arch.folding_periods.empty() && arch.nbin() > 0)

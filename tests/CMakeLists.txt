@@ -7,10 +7,13 @@ add_executable(phasar_unit_tests
     unit/test_archive.cpp
     unit/test_log.cpp
     unit/test_psrfits.cpp
+    unit/test_ops.cpp
+    golden/test_golden_pam.cpp
 )
 
 target_link_libraries(phasar_unit_tests
     PRIVATE
+        phasar::ops
         phasar::io
         phasar::core
         CFITSIO::cfitsio

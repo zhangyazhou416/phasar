@@ -272,6 +272,9 @@ void read_subint_hdu(fitsfile* fptr, Archive& arch, const ReadOptions& opt) {
     if (auto rm = read_key_dbl(fptr, "RM")) {
         arch.state.rm = *rm;
     }
+    if (auto reffreq = read_key_dbl(fptr, "REFFREQ"); reffreq && *reffreq > 0.0) {
+        arch.meta.centre_freq_mhz = *reffreq;
+    }
     const double tbin_hdr = read_key_dbl(fptr, "TBIN").value_or(0.0);
 
     // Apply optional subintegration slice
@@ -553,7 +556,9 @@ void write_subint_hdu(fitsfile* fptr, const Archive& arch, const WriteOptions& o
                             : 0.0;
     const double ref_freq = (arch.state.applied_dm_ref_mhz > 0.0)
                                 ? arch.state.applied_dm_ref_mhz
-                                : arch.weighted_centre_freq_mhz();
+                                : (arch.meta.centre_freq_mhz > 0.0
+                                       ? arch.meta.centre_freq_mhz
+                                       : arch.weighted_centre_freq_mhz());
 
     write_key_str(fptr, "EPOCHS",
                   arch.meta.epochs_convention.empty() ? "VALID" : arch.meta.epochs_convention,

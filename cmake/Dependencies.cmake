@@ -102,6 +102,16 @@ find_package(CFITSIO REQUIRED)
 message(STATUS "Phasar: found CFITSIO (${CFITSIO_LIBRARY})")
 
 # ---------------------------------------------------------------------------
+# 3b. Optional FFTW3f backend (default is offline BSD-3 PocketFFT)
+# ---------------------------------------------------------------------------
+if(PHASAR_WITH_FFTW3)
+    pkg_check_modules(FFTW3F REQUIRED IMPORTED_TARGET fftw3f)
+    message(STATUS "Phasar: FFT backend = FFTW3f (${FFTW3F_VERSION})")
+else()
+    message(STATUS "Phasar: FFT backend = PocketFFT (offline BSD-3)")
+endif()
+
+# ---------------------------------------------------------------------------
 # 4. Catch2 v3 (tests only, never installed)
 # ---------------------------------------------------------------------------
 if(PHASAR_BUILD_TESTS)
