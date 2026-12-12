@@ -244,6 +244,30 @@ int main(int argc, char** argv) {
         ImGui::CreateContext();
         ImPlot::CreateContext();
         ImGui::StyleColorsDark();
+
+        // Register matplotlib's `afmhot` colormap (piecewise-linear, exact
+        // reproduction of cm.afmhot): black -> dark red -> yellow -> white.
+        //   R: 0 -> 1 over [0.00, 0.50], then 1
+        //   G: 0 -> 1 over [0.25, 0.50], then 1
+        //   B: 0 -> 1 over [0.50, 0.75], then 1
+        constexpr int kAfmhotSize = 64;
+        std::vector<ImVec4> afmhot_table(static_cast<std::size_t>(kAfmhotSize));
+        const auto afmhot_segment = [](double x, double x0, double x1,
+                                       double y0, double y1) {
+            if (x <= x0) return y0;
+            if (x >= x1) return y1;
+            return y0 + (y1 - y0) * (x - x0) / (x1 - x0);
+        };
+        for (int i = 0; i < kAfmhotSize; ++i) {
+            const double x = static_cast<double>(i) / static_cast<double>(kAfmhotSize - 1);
+            afmhot_table[static_cast<std::size_t>(i)] = ImVec4(
+                static_cast<float>(afmhot_segment(x, 0.00, 0.50, 0.0, 1.0)),
+                static_cast<float>(afmhot_segment(x, 0.25, 0.50, 0.0, 1.0)),
+                static_cast<float>(afmhot_segment(x, 0.50, 0.75, 0.0, 1.0)),
+                1.0f);
+        }
+        const ImPlotColormap afmhot =
+            ImPlot::AddColormap("Afmhot", afmhot_table.data(), kAfmhotSize);
         ImGui::GetIO().IniFilename = nullptr;
         ImGui_ImplSDL2_InitForOpenGL(window, gl_ctx);
         ImGui_ImplOpenGL3_Init("#version 130");
@@ -577,7 +601,7 @@ int main(int argc, char** argv) {
                         //   cols -> X (phase):   [0, 1]
                         double fp_lo = 0.0, fp_hi = 1.0;
                         robust_color_range(fp_data, 0.02, 0.98, fp_lo, fp_hi);
-                        ImPlot::PushColormap(ImPlotColormap_Viridis);
+                        ImPlot::PushColormap(afmhot);
                         ImPlot::PlotHeatmap("##fp", fp_data.data(),
                                             static_cast<int>(view.nchan),
                                             static_cast<int>(view.nbin),
@@ -637,7 +661,7 @@ int main(int argc, char** argv) {
                         // cols -> X (phase) [0, 1].
                         double tp_lo = 0.0, tp_hi = 1.0;
                         robust_color_range(tp_data, 0.02, 0.98, tp_lo, tp_hi);
-                        ImPlot::PushColormap(ImPlotColormap_Viridis);
+                        ImPlot::PushColormap(afmhot);
                         ImPlot::PlotHeatmap("##tp", tp_data.data(),
                                             static_cast<int>(view.nsub),
                                             static_cast<int>(view.nbin),
@@ -662,7 +686,7 @@ int main(int argc, char** argv) {
                         // cols -> X (channel) [-0.5, nchan-0.5].
                         double ds_lo = 0.0, ds_hi = 1.0;
                         robust_color_range(view.dyn_spectrum, 0.05, 0.95, ds_lo, ds_hi);
-                        ImPlot::PushColormap(ImPlotColormap_Viridis);
+                        ImPlot::PushColormap(afmhot);
                         ImPlot::PlotHeatmap("##rms", view.dyn_spectrum.data(),
                                             static_cast<int>(view.nsub),
                                             static_cast<int>(view.nchan),
