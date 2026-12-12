@@ -164,15 +164,17 @@ void refresh_view(const Archive& arch, ViewState& view) {
         view.dyn_spectrum.resize(view.nsub * view.nchan);
     for (std::size_t is = 0; is < view.nsub; ++is)
         for (std::size_t ic = 0; ic < view.nchan; ++ic) {
-            float rms = 0.0f;
+            // Per-cell integrated S/N, matching PSRCHIVE's "Dynamic S/N
+            // spectrum" (DynamicSNSpectrumPlot) rather than a raw RMS.
+            float cell_snr = 0.0f;
             if (arch.weight(is, ic) > 0.0f) {
                 std::vector<float> cell(view.nbin);
                 for (std::size_t ib = 0; ib < view.nbin; ++ib)
                     cell[ib] = total_intensity_at(arch, is, ic, ib);
                 const auto st = ops::compute_profile_stats(cell.data(), view.nbin);
-                rms = static_cast<float>(st.rms);
+                cell_snr = static_cast<float>(st.snr);
             }
-            view.dyn_spectrum[is * view.nchan + ic] = rms;
+            view.dyn_spectrum[is * view.nchan + ic] = cell_snr;
         }
 }
 
@@ -250,29 +252,38 @@ int main(int argc, char** argv) {
         ImPlot::CreateContext();
         ImGui::StyleColorsDark();
 
-        // Register matplotlib's `afmhot` colormap (piecewise-linear, exact
-        // reproduction of cm.afmhot): black -> dark red -> yellow -> white.
-        //   R: 0 -> 1 over [0.00, 0.50], then 1
-        //   G: 0 -> 1 over [0.25, 0.50], then 1
-        //   B: 0 -> 1 over [0.50, 0.75], then 1
-        constexpr int kAfmhotSize = 256;
-        std::vector<ImVec4> afmhot_table(static_cast<std::size_t>(kAfmhotSize));
-        const auto afmhot_segment = [](double x, double x0, double x1,
-                                       double y0, double y1) {
-            if (x <= x0) return y0;
-            if (x >= x1) return y1;
-            return y0 + (y1 - y0) * (x - x0) / (x1 - x0);
+        // Register PSRCHIVE's "heat" colormap (pgplot::ColourMap::Heat),
+        // the default used by pazi/psrplot image plots. Five anchor stops,
+        // linearly interpolated exactly like cpgctab:
+        //   l = {0.0, 0.2, 0.4, 0.6, 1.0}
+        //   R = {0.0, 0.5, 1.0, 1.0, 1.0}
+        //   G = {0.0, 0.0, 0.5, 1.0, 1.0}
+        //   B = {0.0, 0.0, 0.0, 0.3, 1.0}
+        constexpr int kHeatSize = 256;
+        static constexpr float heat_l[] = {0.0f, 0.2f, 0.4f, 0.6f, 1.0f};
+        static constexpr float heat_r[] = {0.0f, 0.5f, 1.0f, 1.0f, 1.0f};
+        static constexpr float heat_g[] = {0.0f, 0.0f, 0.5f, 1.0f, 1.0f};
+        static constexpr float heat_b[] = {0.0f, 0.0f, 0.0f, 0.3f, 1.0f};
+        const auto heat_lookup = [](const float table[5], double x) {
+            if (x <= heat_l[0]) return table[0];
+            for (int k = 1; k < 5; ++k) {
+                if (x <= heat_l[k]) {
+                    const double t = (x - heat_l[k - 1]) / (heat_l[k] - heat_l[k - 1]);
+                    return static_cast<float>(table[k - 1] +
+                                              t * (table[k] - table[k - 1]));
+                }
+            }
+            return table[4];
         };
-        for (int i = 0; i < kAfmhotSize; ++i) {
-            const double x = static_cast<double>(i) / static_cast<double>(kAfmhotSize - 1);
-            afmhot_table[static_cast<std::size_t>(i)] = ImVec4(
-                static_cast<float>(afmhot_segment(x, 0.00, 0.50, 0.0, 1.0)),
-                static_cast<float>(afmhot_segment(x, 0.25, 0.50, 0.0, 1.0)),
-                static_cast<float>(afmhot_segment(x, 0.50, 0.75, 0.0, 1.0)),
-                1.0f);
+        std::vector<ImVec4> heat_table(static_cast<std::size_t>(kHeatSize));
+        for (int i = 0; i < kHeatSize; ++i) {
+            const double x = static_cast<double>(i) / static_cast<double>(kHeatSize - 1);
+            heat_table[static_cast<std::size_t>(i)] =
+                ImVec4(heat_lookup(heat_r, x), heat_lookup(heat_g, x),
+                       heat_lookup(heat_b, x), 1.0f);
         }
         const ImPlotColormap afmhot =
-            ImPlot::AddColormap("Afmhot", afmhot_table.data(), kAfmhotSize);
+            ImPlot::AddColormap("PSRCHIVE heat", heat_table.data(), kHeatSize);
         ImGui::GetIO().IniFilename = nullptr;
         ImGui_ImplSDL2_InitForOpenGL(window, gl_ctx);
         ImGui_ImplOpenGL3_Init("#version 130");
@@ -619,15 +630,12 @@ int main(int argc, char** argv) {
                         // sliver. Pass explicit bounds matching the axes:
                         //   rows -> Y (channel): [-0.5, nchan-0.5]
                         //   cols -> X (phase):   [0, 1]
-                        // Baseline-subtracted data: anchor the colormap at 0
-                        // (baseline) and saturate at the robust maximum. Noise
-                        // below the baseline clips to black, positive speckle
-                        // shows as dark red, and only the pulse ridge reaches
-                        // white -- the classic pazi appearance.
-                        double fp_unused_lo = 0.0, fp_hi = 1.0;
-                        robust_color_range(fp_data, 0.995, 0.995,
-                                           fp_unused_lo, fp_hi);
-                        const double fp_lo = 0.0;
+                        // pazi scaling: full min/max of the baseline-
+                        // subtracted image (No percentile clipping, no
+                        // zero anchoring) so the noise sits in the warm
+                        // orange midtones exactly as in PSRCHIVE.
+                        double fp_lo = 0.0, fp_hi = 1.0;
+                        robust_color_range(fp_data, 0.0, 1.0, fp_lo, fp_hi);
                         ImPlot::PushColormap(afmhot);
                         ImPlot::PlotHeatmap("##fp", fp_data.data(),
                                             static_cast<int>(view.nchan),
@@ -693,10 +701,8 @@ int main(int argc, char** argv) {
                                                 ImPlotCond_Always);
                         // Explicit bounds: rows -> Y (subint) [-0.5, nsub-0.5],
                         // cols -> X (phase) [0, 1].
-                        double tp_unused_lo = 0.0, tp_hi = 1.0;
-                        robust_color_range(tp_data, 0.995, 0.995,
-                                           tp_unused_lo, tp_hi);
-                        const double tp_lo = 0.0;
+                        double tp_lo = 0.0, tp_hi = 1.0;
+                        robust_color_range(tp_data, 0.0, 1.0, tp_lo, tp_hi);
                         ImPlot::PushColormap(afmhot);
                         ImPlot::PlotHeatmap("##tp", tp_data.data(),
                                             static_cast<int>(view.nsub),
@@ -721,7 +727,7 @@ int main(int argc, char** argv) {
                         // Explicit bounds: rows -> Y (subint) [-0.5, nsub-0.5],
                         // cols -> X (channel) [-0.5, nchan-0.5].
                         double ds_lo = 0.0, ds_hi = 1.0;
-                        robust_color_range(view.dyn_spectrum, 0.01, 0.995, ds_lo, ds_hi);
+                        robust_color_range(view.dyn_spectrum, 0.0, 1.0, ds_lo, ds_hi);
                         ImPlot::PushColormap(afmhot);
                         ImPlot::PlotHeatmap("##rms", view.dyn_spectrum.data(),
                                             static_cast<int>(view.nsub),
