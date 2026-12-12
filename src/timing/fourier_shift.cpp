@@ -1,14 +1,14 @@
 #include "phasar/timing/fourier_shift.hpp"
 
-#include <cmath>
-#include <complex>
-#include <vector>
-
+#include "internal/log_macros.hpp"
 #include "phasar/core/error.hpp"
 #include "phasar/ops/baseline.hpp"
 #include "phasar/ops/fft.hpp"
 
-#include "internal/log_macros.hpp"
+#include <cmath>
+#include <complex>
+#include <limits>
+#include <vector>
 
 namespace phasar::timing {
 
@@ -25,23 +25,21 @@ double baseline_noise_variance(const float* profile, std::size_t nbin, double du
 
 } // namespace
 
-FourierShiftEstimate fourier_domain_shift(const float* observation,
-                                          const float* standard_template,
-                                          std::size_t nbin,
-                                          const FourierShiftOptions& options) {
+FourierShiftEstimate fourier_domain_shift(const float* observation, const float* standard_template,
+                                          std::size_t nbin, const FourierShiftOptions& options) {
     if (observation == nullptr || standard_template == nullptr) {
         PHASAR_THROW(InvalidArgument, "fourier_domain_shift: null profile pointer");
     }
     if (nbin < 4 || (nbin % 2) != 0) {
-        PHASAR_THROW(InvalidArgument,
-                     "fourier_domain_shift requires an even nbin >= 4 (got {})", nbin);
+        PHASAR_THROW(InvalidArgument, "fourier_domain_shift requires an even nbin >= 4 (got {})",
+                     nbin);
     }
 
     // ------------------------------------------------------------------
     // 1. Fourier transforms of both profiles (unnormalized forward R2C).
     // ------------------------------------------------------------------
     ops::FftWorkspace fft_workspace(nbin);
-    const std::size_t n_harmonics_total = nbin / 2 + 1;  // includes DC and Nyquist
+    const std::size_t n_harmonics_total = nbin / 2 + 1; // includes DC and Nyquist
 
     std::vector<std::complex<float>> obs_spectrum(n_harmonics_total);
     std::vector<std::complex<float>> std_spectrum(n_harmonics_total);
@@ -58,7 +56,7 @@ FourierShiftEstimate fourier_domain_shift(const float* observation,
     // equals +2*pi*k*shift_bins/nbin, so the fitted tau (radians) maps to a
     // shift of tau / (2*pi) turns.
     // ------------------------------------------------------------------
-    std::size_t n_harmonics_used = nbin / 2;  // Skip DC (k=0) and Nyquist (k=nbin/2).
+    std::size_t n_harmonics_used = nbin / 2; // Skip DC (k=0) and Nyquist (k=nbin/2).
     if (options.max_harmonic > 0 && options.max_harmonic < n_harmonics_used) {
         n_harmonics_used = options.max_harmonic;
     }
@@ -79,7 +77,7 @@ FourierShiftEstimate fourier_domain_shift(const float* observation,
         // two arguments: arg(STD) - arg(OBS) computed separately can wrap at
         // the +/-pi branch cut of either factor, corrupting the fit start.
         // arg(STD_k * conj(OBS_k)) is always returned in [-pi, pi].
-        cross_phase[k]     = std::arg(std_k * std::conj(obs_k));
+        cross_phase[k] = std::arg(std_k * std::conj(obs_k));
     }
 
     // ------------------------------------------------------------------
@@ -116,19 +114,50 @@ FourierShiftEstimate fourier_domain_shift(const float* observation,
     // alias-free starting point for the Newton refinement below.
     if (cross_amplitude[1] <= 0.0) {
         PHASAR_THROW(InvalidState, "fourier_domain_shift: zero cross power — profile and template "
-                    "share no signal (check nbin, weights and profile alignment)");
+                                   "share no signal (check nbin, weights and profile alignment)");
     }
     double tau_radians = cross_phase[1];
+
+    // Global basin search on a coarse grid. Seeding Newton from harmonic 1
+    // alone can land in a mirror basin when the subint profile has low S/N
+    // (harmonic-1 phase is then dominated by noise), which leaves the
+    // curvature sum s3 negative at the end of the refinement. Evaluating
+    // the shift objective
+    //
+    //    G(tau) = sum_k A_k * cos(k*tau - cross_phase_k)
+    //
+    // on a grid over one turn at a modest harmonic count (32 harmonics are
+    // already sharply peaked) finds the correct basin without aliasing;
+    // the harmonic-doubling Newton refinement below then polishes it.
+    {
+        const std::size_t grid_harmonics = std::min<std::size_t>(n_harmonics_used, 32);
+        constexpr std::size_t kGridPoints = 64;
+        double best_tau = cross_phase[1];
+        double best_objective = -std::numeric_limits<double>::infinity();
+        for (std::size_t g = 0; g < kGridPoints; ++g) {
+            const double tau = static_cast<double>(g) * kTwoPi / static_cast<double>(kGridPoints);
+            double objective = 0.0;
+            for (std::size_t k = 1; k < grid_harmonics; ++k) {
+                objective +=
+                    cross_amplitude[k] * std::cos(static_cast<double>(k) * tau - cross_phase[k]);
+            }
+            if (objective > best_objective) {
+                best_objective = objective;
+                best_tau = tau;
+            }
+        }
+        tau_radians = best_tau;
+    }
 
     // Harmonic-doubling schedule with Newton refinement at each stage.
     for (std::size_t harmonics = std::min<std::size_t>(n_harmonics_used, 32);
          harmonics < n_harmonics_used;
          harmonics = std::min<std::size_t>(harmonics * 2, n_harmonics_used)) {
         for (int newton_step = 0; newton_step < 32; ++newton_step) {
-            const double derivative  = chi2_derivative(tau_radians, harmonics);
-            const double curvature   = chi2_second_derivative(tau_radians, harmonics);
+            const double derivative = chi2_derivative(tau_radians, harmonics);
+            const double curvature = chi2_second_derivative(tau_radians, harmonics);
             if (curvature <= 0.0) {
-                break;  // Outside a local minimum basin; keep the previous tau.
+                break; // Outside a local minimum basin; keep the previous tau.
             }
             const double step = derivative / curvature;
             tau_radians -= step;
@@ -143,7 +172,7 @@ FourierShiftEstimate fourier_domain_shift(const float* observation,
     // Final refinement over the full harmonic range.
     for (int newton_step = 0; newton_step < 64; ++newton_step) {
         const double derivative = chi2_derivative(tau_radians, n_harmonics_used);
-        const double curvature  = chi2_second_derivative(tau_radians, n_harmonics_used);
+        const double curvature = chi2_second_derivative(tau_radians, n_harmonics_used);
         if (curvature <= 0.0) {
             break;
         }
@@ -173,20 +202,40 @@ FourierShiftEstimate fourier_domain_shift(const float* observation,
     double s1 = 0.0;
     double s2 = 0.0;
     double s3 = 0.0;
+    double s3_max = 0.0; // sum k^2 A_k: the largest curvature s3 could have
     for (std::size_t k = 1; k < n_harmonics_used; ++k) {
         const std::complex<double> std_k(static_cast<double>(std_spectrum[k].real()),
                                          static_cast<double>(std_spectrum[k].imag()));
-        const double cos_factor =
-            std::cos(cross_phase[k] - static_cast<double>(k) * tau_radians);
+        const double cos_factor = std::cos(cross_phase[k] - static_cast<double>(k) * tau_radians);
+        const double weighted =
+            static_cast<double>(k) * static_cast<double>(k) * cross_amplitude[k];
         s1 += cross_amplitude[k] * cos_factor;
         s2 += std_k.real() * std_k.real() + std_k.imag() * std_k.imag();
-        s3 += static_cast<double>(k) * static_cast<double>(k) * cross_amplitude[k] * cos_factor;
+        s3 += weighted * cos_factor;
+        s3_max += weighted;
     }
 
-    if (s1 <= 0.0 || s2 <= 0.0 || s3 <= 0.0) {
+    // No cross-correlation at all (s1 <= 0): the profiles share no signal.
+    if (s1 <= 0.0 || s2 <= 0.0) {
         PHASAR_THROW(InvalidState,
-                     "fourier_domain_shift: degenerate fit (s1={}, s2={}, s3={}) — "
-                     "profiles share no significant signal", s1, s2, s3);
+                     "fourier_domain_shift: degenerate fit (s1={}, s2={}) — "
+                     "profiles share no significant signal",
+                     s1, s2);
+    }
+    // Negative curvature (s3 <= 0): the subint profile has too little S/N
+    // for the high harmonics — the noise dominates them and their random
+    // phases flip the curvature sum. The shift estimate is then undefined,
+    // but instead of failing the whole measurement we keep the shift and
+    // inflate the error bar by flooring the curvature far below its maximum,
+    // exactly how PSRCHIVE's pat marks low-S/N TOAs unreliable.
+    constexpr double kCurvatureFloorFraction = 1e-6;
+    if (s3 <= kCurvatureFloorFraction * s3_max) {
+        PHASAR_LOG_WARN("timing",
+                        "fourier_domain_shift: low-S/N profile (s3={:.3e} <= "
+                        "{:.0f}x of max {:.3e}) — shift unreliable, error bar "
+                        "inflated",
+                        s3, kCurvatureFloorFraction, s3_max);
+        s3 = kCurvatureFloorFraction * s3_max;
     }
 
     const double scale = s1 / s2;
@@ -198,10 +247,10 @@ FourierShiftEstimate fourier_domain_shift(const float* observation,
     const double residual_variance = obs_noise_variance + scale * scale * std_noise_variance;
 
     FourierShiftEstimate result;
-    result.shift_turns       = tau_radians / kTwoPi;
+    result.shift_turns = tau_radians / kTwoPi;
     result.shift_error_turns = std::sqrt(residual_variance / (2.0 * scale * s3)) / kTwoPi;
-    result.scale             = scale;
-    result.scale_error       = std::sqrt(residual_variance / (2.0 * s2));
+    result.scale = scale;
+    result.scale_error = std::sqrt(residual_variance / (2.0 * s2));
 
     // Reduced chi-square of the Fourier residual:
     //   chi2 = sum_k (|OBS_k|^2 - 2*scale*A_k*cos(cp_k - k*tau)
@@ -216,8 +265,7 @@ FourierShiftEstimate fourier_domain_shift(const float* observation,
                                          static_cast<double>(std_spectrum[k].imag()));
         const double obs_power = obs_k.real() * obs_k.real() + obs_k.imag() * obs_k.imag();
         const double std_power = std_k.real() * std_k.real() + std_k.imag() * std_k.imag();
-        const double cos_factor =
-            std::cos(cross_phase[k] - static_cast<double>(k) * tau_radians);
+        const double cos_factor = std::cos(cross_phase[k] - static_cast<double>(k) * tau_radians);
         chi2 += (obs_power - 2.0 * scale * cross_amplitude[k] * cos_factor +
                  scale * scale * std_power) /
                 residual_variance;
@@ -230,8 +278,8 @@ FourierShiftEstimate fourier_domain_shift(const float* observation,
     PHASAR_LOG_DEBUG("timing",
                      "FDM fit: shift={:.6f} +/- {:.6f} turns, scale={:.4f} +/- {:.4f}, "
                      "reduced chisq={:.3f}, harmonics={}",
-                     result.shift_turns, result.shift_error_turns, result.scale,
-                     result.scale_error, result.reduced_chisq, result.harmonics_used);
+                     result.shift_turns, result.shift_error_turns, result.scale, result.scale_error,
+                     result.reduced_chisq, result.harmonics_used);
     return result;
 }
 

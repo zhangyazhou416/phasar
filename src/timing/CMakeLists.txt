@@ -6,6 +6,7 @@ add_library(phasar_timing
     predictor.cpp
     fourier_shift.cpp
     toa.cpp
+    fit.cpp
 )
 add_library(phasar::timing ALIAS phasar_timing)
 

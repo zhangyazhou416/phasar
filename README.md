@@ -129,6 +129,7 @@ Standalone `psr*` executables (`apps/psr*.cpp` maps 1:1 to `bin/psr*`):
 | `psrzap` | `paz`, `psrzap` | Automatic (`--median`, `--iqr`, `--sum-threshold`) and manual RFI excision |
 | `psrmerge` / `psrsplit` | `psradd`, `psrsplit` | Concatenate or split archives in time or frequency |
 | `psrtoa` | `pat` | Fourier-domain (Taylor 1992) TOA measurement with pure C++ Polyco / tempo2-Chebyshev predictors |
+| `psrfit` | `tempo` fit step | Weighted Gauss-Newton fit of offset / F0 / F1 / DM corrections to TOAs (archives or `.tim` input) with sigma clipping and `.par` output |
 | `psrrm` | `rmfit` | Rotation-measure search (RM synthesis) and Faraday correction of 4-pol archives |
 | `psrplot` | `pav`, `psrplot` | Publication PDF/PNG/LaTeX or `/SDL` interactive window |
 | `psrpazi` | `pazi` | PGPLOT keyboard/cursor zapper: f/t/b modes, right-click zap, bin editing, undo, save |
