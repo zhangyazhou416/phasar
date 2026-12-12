@@ -26,7 +26,7 @@ enum class Colormap {
 
 struct PlotOptions {
     PlotKind    kind            = PlotKind::Summary;
-    Colormap    colormap        = Colormap::Viridis;
+    Colormap    colormap        = Colormap::Heat;  // pazi/PGPLOT default
     std::string device;                              // Explicit PGPLOT device, e.g. "/SDL", "a.pdf/PDF"
     std::string output_path;                         // Infers device from extension (.pdf/.png/.ps/.tex)
     std::string title;                               // Override auto-generated title

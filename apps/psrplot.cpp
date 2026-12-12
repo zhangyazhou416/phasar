@@ -16,7 +16,7 @@ int main(int argc, char** argv) {
 
     std::string file;
     std::string kind_str        = "summary";
-    std::string cmap_str        = "viridis";
+    std::string cmap_str        = "heat";
     std::string output_path;
     std::string device;
     std::string title;

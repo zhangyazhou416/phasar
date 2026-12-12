@@ -20,8 +20,8 @@ std::mutex& pgplot_global_mutex() {
 }
 
 void install_palette(Colormap cmap) {
-    // 5-stop perceptually uniform palettes for cpgctab
-    static constexpr std::array<float, 5> kL = {0.0f, 0.25f, 0.50f, 0.75f, 1.0f};
+    // 5-stop palettes for cpgctab; stop positions may differ per map.
+    std::array<float, 5> l = {0.0f, 0.25f, 0.50f, 0.75f, 1.0f};
     std::array<float, 5> r{};
     std::array<float, 5> g{};
     std::array<float, 5> b{};
@@ -38,9 +38,12 @@ void install_palette(Colormap cmap) {
             b = {0.014f, 0.429f, 0.330f, 0.035f, 0.645f};
             break;
         case Colormap::Heat:
-            r = {0.05f, 0.55f, 0.90f, 1.00f, 1.00f};
-            g = {0.00f, 0.05f, 0.40f, 0.80f, 1.00f};
-            b = {0.00f, 0.00f, 0.05f, 0.20f, 0.95f};
+            // PSRCHIVE pgplot::ColourMap::Heat, the pazi default
+            // (ColourMap.C): l = {0, .2, .4, .6, 1}
+            l = {0.0f, 0.2f, 0.4f, 0.6f, 1.0f};
+            r = {0.0f, 0.5f, 1.0f, 1.0f, 1.0f};
+            g = {0.0f, 0.0f, 0.5f, 1.0f, 1.0f};
+            b = {0.0f, 0.0f, 0.0f, 0.3f, 1.0f};
             break;
         case Colormap::Grayscale:
             r = {0.05f, 0.28f, 0.52f, 0.76f, 0.98f};
@@ -55,7 +58,7 @@ void install_palette(Colormap cmap) {
     if (cmax >= 32) {
         cpgscir(16, std::min(cmax, 255));
     }
-    cpgctab(kL.data(), r.data(), g.data(), b.data(), static_cast<int>(kL.size()), 1.0f, 0.5f);
+    cpgctab(l.data(), r.data(), g.data(), b.data(), 5, 1.0f, 0.5f);
 }
 
 } // namespace

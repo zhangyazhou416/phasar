@@ -201,10 +201,13 @@ void draw_freq_phase_panel(detail::PgplotCanvas& canvas, const Archive& view,
             continue;
         }
         const float* src = flat.profile_ptr(0, 0, ic);
+        // pazi-style display baseline removal (RemoveBaseline::Each).
+        const auto base = ops::find_baseline(src, nbin, 0.15);
+        float* row = &img[r * nbin];
         for (std::size_t b = 0; b < nbin; ++b) {
-            img[r * nbin + b] = src[b];
-            vmin              = std::min(vmin, src[b]);
-            vmax              = std::max(vmax, src[b]);
+            row[b] = src[b] - static_cast<float>(base.mean);
+            vmin   = std::min(vmin, row[b]);
+            vmax   = std::max(vmax, row[b]);
         }
     }
     if (vmin > vmax) {
@@ -244,10 +247,12 @@ void draw_time_phase_panel(detail::PgplotCanvas& canvas, const Archive& view,
     for (std::size_t is = 0; is < nsub; ++is) {
         if (flat.weight(is, 0) <= 0.0f) continue;
         const float* src = flat.profile_ptr(is, 0, 0);
+        const auto base = ops::find_baseline(src, nbin, 0.15);
+        float* row = &img[is * nbin];
         for (std::size_t b = 0; b < nbin; ++b) {
-            img[is * nbin + b] = src[b];
-            vmin               = std::min(vmin, src[b]);
-            vmax               = std::max(vmax, src[b]);
+            row[b] = src[b] - static_cast<float>(base.mean);
+            vmin   = std::min(vmin, row[b]);
+            vmax   = std::max(vmax, row[b]);
         }
     }
     if (vmin > vmax) {
@@ -286,8 +291,9 @@ void draw_dynspec_panel(detail::PgplotCanvas& canvas, const Archive& view,
         const std::size_t ic = order[r];
         for (std::size_t is = 0; is < nsub; ++is) {
             if (view.weight(is, ic) <= 0.0f) continue;
+            // Per-cell integrated S/N, matching PSRCHIVE's dspec plot.
             const auto st     = ops::compute_profile_stats(view.profile_ptr(is, 0, ic), nbin);
-            const float val   = static_cast<float>(st.rms);
+            const float val   = static_cast<float>(st.snr);
             img[r * nsub + is] = val;
             vmin               = std::min(vmin, val);
             vmax               = std::max(vmax, val);

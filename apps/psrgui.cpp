@@ -307,6 +307,13 @@ int main(int argc, char** argv) {
         std::string status      = "Ready";
         std::size_t slice_chan  = 0;     // Channel selected in freq-phase panel
         bool        show_slice  = false;
+        // Rectangular drag-selection on the dynamic-spectrum panel:
+        // pazi-style rubber-band RFI flagging.
+        bool drag_selecting   = false;
+        int  drag_start_sub   = 0;
+        int  drag_start_chan  = 0;
+        int  drag_end_sub     = 0;
+        int  drag_end_chan    = 0;
         double      dm_preview  = 0.0;   // DM slider value for live preview
         bool        dm_dirty    = false;
         std::vector<float> dm_preview_profile;  // Profile at dm_preview
@@ -544,7 +551,8 @@ int main(int argc, char** argv) {
 
                 ImGui::Separator();
                 ImGui::Text("Controls:");
-                ImGui::BulletText("Click freq-phase plot to select channel");
+                ImGui::BulletText("Freq-phase: double-click selects a channel");
+                ImGui::BulletText("Dyn spec: click toggles, drag flags a box");
                 ImGui::BulletText("Ctrl+Z undo");
                 ImGui::BulletText("Menu bar for RFI/Ops");
 
@@ -738,27 +746,72 @@ int main(int argc, char** argv) {
                                                         static_cast<double>(view.nsub) - 0.5));
                         ImPlot::PopColormap();
 
-                        // Mouse interaction: hover tooltip + click to flag
+                        // Mouse interaction (axis limits are locked above, so
+                        // ImPlot's own pan/zoom are inactive here and the drag
+                        // is free for rubber-band selection):
+                        //   click            -> toggle one cell
+                        //   click + drag     -> flag the whole rectangle
+                        const int nchan_i = static_cast<int>(view.nchan);
+                        const int nsub_i  = static_cast<int>(view.nsub);
                         if (ImPlot::IsPlotHovered()) {
                             ImPlotPoint mouse = ImPlot::GetPlotMousePos();
-                            const int hc = static_cast<int>(mouse.x + 0.5);
-                            const int hs = static_cast<int>(mouse.y + 0.5);
-                            if (hc >= 0 && hc < static_cast<int>(view.nchan) &&
-                                hs >= 0 && hs < static_cast<int>(view.nsub)) {
-                                ImGui::SetTooltip("sub=%d chan=%d\nw=%.1f %s",
-                                                  hs, hc,
-                                                  arch->weight(hs, hc),
-                                                  arch->weight(hs, hc) <= 0.0f
-                                                      ? "FLAGGED" : "active");
-                                if (ImGui::IsMouseClicked(0)) {
-                                    push_undo();
-                                    const float cur = arch->weight(hs, hc);
-                                    arch->weight(hs, hc) = (cur > 0.0f) ? 0.0f : 1.0f;
-                                    refresh_view(*arch, view);
-                                    status = arch->weight(hs, hc) <= 0.0f
-                                                 ? "Flagged" : "Unflagged";
-                                }
+                            const int hc = std::clamp(static_cast<int>(mouse.x + 0.5),
+                                                      0, nchan_i - 1);
+                            const int hs = std::clamp(static_cast<int>(mouse.y + 0.5),
+                                                      0, nsub_i - 1);
+                            ImGui::SetTooltip("sub=%d chan=%d\nw=%.1f %s",
+                                              hs, hc, arch->weight(hs, hc),
+                                              arch->weight(hs, hc) <= 0.0f
+                                                  ? "FLAGGED" : "active");
+                            if (ImGui::IsMouseClicked(0)) {
+                                drag_selecting  = true;
+                                drag_start_sub  = hs;
+                                drag_start_chan = hc;
+                                drag_end_sub    = hs;
+                                drag_end_chan   = hc;
                             }
+                            if (drag_selecting && ImGui::IsMouseDown(0)) {
+                                drag_end_sub  = hs;
+                                drag_end_chan = hc;
+                            }
+                        }
+                        if (drag_selecting && ImGui::IsMouseReleased(0)) {
+                            drag_selecting = false;
+                            const int sub_lo  = std::min(drag_start_sub, drag_end_sub);
+                            const int sub_hi  = std::max(drag_start_sub, drag_end_sub);
+                            const int chan_lo = std::min(drag_start_chan, drag_end_chan);
+                            const int chan_hi = std::max(drag_start_chan, drag_end_chan);
+                            const std::size_t n_cells =
+                                static_cast<std::size_t>(sub_hi - sub_lo + 1) *
+                                static_cast<std::size_t>(chan_hi - chan_lo + 1);
+                            push_undo();
+                            if (n_cells == 1) {
+                                // Single click: toggle the cell.
+                                const float cur = arch->weight(sub_lo, chan_lo);
+                                arch->weight(sub_lo, chan_lo) = (cur > 0.0f) ? 0.0f : 1.0f;
+                                status = arch->weight(sub_lo, chan_lo) <= 0.0f
+                                             ? "Flagged" : "Unflagged";
+                            } else {
+                                // Rubber-band: flag every cell in the rectangle.
+                                for (int is = sub_lo; is <= sub_hi; ++is)
+                                    for (int ic = chan_lo; ic <= chan_hi; ++ic)
+                                        arch->weight(static_cast<std::size_t>(is),
+                                                     static_cast<std::size_t>(ic)) = 0.0f;
+                                status = "Flagged " + std::to_string(n_cells) + " cells";
+                            }
+                            refresh_view(*arch, view);
+                        }
+                        // Draw the rubber-band rectangle while dragging.
+                        if (drag_selecting) {
+                            ImDrawList* draw = ImPlot::GetPlotDrawList();
+                            ImPlot::PushPlotClipRect();
+                            const ImPlotPoint p0(std::min(drag_start_chan, drag_end_chan) - 0.5,
+                                                 std::min(drag_start_sub, drag_end_sub) - 0.5);
+                            const ImPlotPoint p1(std::max(drag_start_chan, drag_end_chan) + 0.5,
+                                                 std::max(drag_start_sub, drag_end_sub) + 0.5);
+                            draw->AddRect(ImPlot::PlotToPixels(p0), ImPlot::PlotToPixels(p1),
+                                          IM_COL32(255, 255, 0, 220), 0.0f, 0, 2.0f);
+                            ImPlot::PopPlotClipRect();
                         }
                         ImPlot::EndPlot();
                     }
