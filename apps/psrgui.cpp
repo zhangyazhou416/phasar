@@ -174,10 +174,10 @@ void refresh_view(const Archive& arch, ViewState& view) {
                 const auto st = ops::compute_profile_stats(cell.data(), view.nbin);
                 cell_snr = static_cast<float>(st.snr);
             }
-            // ImPlot::PlotHeatmap draws data row 0 at the TOP (reverse_y is
-            // hardcoded true), so store subint i in row (nsub-1-i) to keep
-            // the image aligned with the Y axis labels and the click mapping.
-            view.dyn_spectrum[(view.nsub - 1 - is) * view.nchan + ic] = cell_snr;
+            // Source layout: [subint][channel]. The display-layer row flip
+            // required by ImPlot's hardcoded reverse_y happens only in the
+            // dynspec panel when building the transposed heatmap array.
+            view.dyn_spectrum[is * view.nchan + ic] = cell_snr;
         }
 }
 
@@ -737,32 +737,40 @@ int main(int argc, char** argv) {
                     }
 
                     // --- Panel 4: Dynamic spectrum heatmap ----------------------
+                    // Axes: X = subint (time), Y = channel (frequency).
                     if (ImPlot::BeginPlot("##dynspec")) {
-                        ImPlot::SetupAxes("Channel", "Subint", 0, 0);
+                        ImPlot::SetupAxes("Subint", "Channel", 0, 0);
                         ImPlot::SetupAxisLimits(ImAxis_X1, -0.5,
-                                                static_cast<double>(view.nchan) - 0.5,
-                                                ImPlotCond_Always);
-                        ImPlot::SetupAxisLimits(ImAxis_Y1, -0.5,
                                                 static_cast<double>(view.nsub) - 0.5,
                                                 ImPlotCond_Always);
-                        // Explicit bounds: rows -> Y (subint) [-0.5, nsub-0.5],
-                        // cols -> X (channel) [-0.5, nchan-0.5].
+                        ImPlot::SetupAxisLimits(ImAxis_Y1, -0.5,
+                                                static_cast<double>(view.nchan) - 0.5,
+                                                ImPlotCond_Always);
+                        // Heatmap layout: rows -> Y (channel), cols -> X (subint).
+                        // ImPlot draws data row 0 at the TOP (reverse_y is
+                        // hardcoded), so channel i is stored in row
+                        // (nchan-1-i) to keep image, axis labels and the
+                        // mouse->cell mapping consistent.
+                        //
                         // pazi-style zapped rendering: derive the colour range
                         // from VALID cells only (so the remaining data keeps
                         // its contrast) and draw flagged cells as a flat
-                        // mid-tone band instead of a black hole -- matching
-                        // how pazi renders zapped channels in its phase plots.
+                        // mid-tone band instead of a black hole.
                         static std::vector<float> ds_display;
                         ds_display.resize(view.nsub * view.nchan);
                         std::vector<float> ds_valid;
                         ds_valid.reserve(ds_display.size());
-                        for (std::size_t is = 0; is < view.nsub; ++is) {
-                            const std::size_t row = view.nsub - 1 - is;
-                            for (std::size_t ic = 0; ic < view.nchan; ++ic) {
-                                const std::size_t idx = row * view.nchan + ic;
+                        for (std::size_t ic = 0; ic < view.nchan; ++ic) {
+                            const std::size_t row = view.nchan - 1 - ic;
+                            for (std::size_t is = 0; is < view.nsub; ++is) {
+                                // Source layout is [subint][channel]; display
+                                // layout is [channel_row][subint_col].
+                                const float value =
+                                    view.dyn_spectrum[is * view.nchan + ic];
+                                const std::size_t idx = row * view.nsub + is;
                                 if (arch->weight(is, ic) > 0.0f) {
-                                    ds_display[idx] = view.dyn_spectrum[idx];
-                                    ds_valid.push_back(view.dyn_spectrum[idx]);
+                                    ds_display[idx] = value;
+                                    ds_valid.push_back(value);
                                 } else {
                                     ds_display[idx] = 0.0f;  // fixed up below
                                 }
@@ -771,22 +779,22 @@ int main(int argc, char** argv) {
                         double ds_lo = 0.0, ds_hi = 1.0;
                         robust_color_range(ds_valid, 0.0, 1.0, ds_lo, ds_hi);
                         const float ds_flat = static_cast<float>(0.5 * (ds_lo + ds_hi));
-                        for (std::size_t is = 0; is < view.nsub; ++is) {
-                            const std::size_t row = view.nsub - 1 - is;
-                            for (std::size_t ic = 0; ic < view.nchan; ++ic) {
+                        for (std::size_t ic = 0; ic < view.nchan; ++ic) {
+                            const std::size_t row = view.nchan - 1 - ic;
+                            for (std::size_t is = 0; is < view.nsub; ++is) {
                                 if (arch->weight(is, ic) <= 0.0f) {
-                                    ds_display[row * view.nchan + ic] = ds_flat;
+                                    ds_display[row * view.nsub + is] = ds_flat;
                                 }
                             }
                         }
                         ImPlot::PushColormap(afmhot);
                         ImPlot::PlotHeatmap("##rms", ds_display.data(),
-                                            static_cast<int>(view.nsub),
                                             static_cast<int>(view.nchan),
+                                            static_cast<int>(view.nsub),
                                             ds_lo, ds_hi, nullptr,
                                             ImPlotPoint(-0.5, -0.5),
-                                            ImPlotPoint(static_cast<double>(view.nchan) - 0.5,
-                                                        static_cast<double>(view.nsub) - 0.5));
+                                            ImPlotPoint(static_cast<double>(view.nsub) - 0.5,
+                                                        static_cast<double>(view.nchan) - 0.5));
                         ImPlot::PopColormap();
 
                         // Mouse interaction (axis limits are locked above, so
@@ -794,14 +802,15 @@ int main(int argc, char** argv) {
                         // is free for rubber-band selection):
                         //   click            -> toggle one cell
                         //   click + drag     -> flag the whole rectangle
+                        // With the transposed axes: X -> subint, Y -> channel.
                         const int nchan_i = static_cast<int>(view.nchan);
                         const int nsub_i  = static_cast<int>(view.nsub);
                         if (ImPlot::IsPlotHovered()) {
                             ImPlotPoint mouse = ImPlot::GetPlotMousePos();
-                            const int hc = std::clamp(static_cast<int>(mouse.x + 0.5),
-                                                      0, nchan_i - 1);
-                            const int hs = std::clamp(static_cast<int>(mouse.y + 0.5),
+                            const int hs = std::clamp(static_cast<int>(mouse.x + 0.5),
                                                       0, nsub_i - 1);
+                            const int hc = std::clamp(static_cast<int>(mouse.y + 0.5),
+                                                      0, nchan_i - 1);
                             ImGui::SetTooltip("sub=%d chan=%d\nw=%.1f %s",
                                               hs, hc, arch->weight(hs, hc),
                                               arch->weight(hs, hc) <= 0.0f
@@ -844,14 +853,15 @@ int main(int argc, char** argv) {
                             }
                             refresh_view(*arch, view);
                         }
-                        // Draw the rubber-band rectangle while dragging.
+                        // Draw the rubber-band rectangle while dragging
+                        // (X uses the subint range, Y the channel range).
                         if (drag_selecting) {
                             ImDrawList* draw = ImPlot::GetPlotDrawList();
                             ImPlot::PushPlotClipRect();
-                            const ImPlotPoint p0(std::min(drag_start_chan, drag_end_chan) - 0.5,
-                                                 std::min(drag_start_sub, drag_end_sub) - 0.5);
-                            const ImPlotPoint p1(std::max(drag_start_chan, drag_end_chan) + 0.5,
-                                                 std::max(drag_start_sub, drag_end_sub) + 0.5);
+                            const ImPlotPoint p0(std::min(drag_start_sub, drag_end_sub) - 0.5,
+                                                 std::min(drag_start_chan, drag_end_chan) - 0.5);
+                            const ImPlotPoint p1(std::max(drag_start_sub, drag_end_sub) + 0.5,
+                                                 std::max(drag_start_chan, drag_end_chan) + 0.5);
                             draw->AddRect(ImPlot::PlotToPixels(p0), ImPlot::PlotToPixels(p1),
                                           IM_COL32(255, 255, 0, 220), 0.0f, 0, 2.0f);
                             ImPlot::PopPlotClipRect();
