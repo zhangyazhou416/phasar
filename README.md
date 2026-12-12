@@ -9,10 +9,23 @@ A modern **C++17** folded pulsar archive processing library and unified CLI tool
 - **Zero-Transpose 4D Data Model**: Stores folded profiles in a single 64-byte-aligned contiguous `[nsub, npol, nchan, nbin]` tensor, matching PSRFITS `SUBINT` layout directly (eliminating hundreds of thousands of per-profile heap allocations).
 - **Pure-API PSRFITS + Dual Extension Interfaces**: Reads and writes PSRFITS (`PRIMARY`, `SUBINT`, `HISTORY`, `PSRPARAM`, `POLYCO`, `T2PREDICT`) via pure CFITSIO C APIs without external template files, with lossless passthrough for unparsed FITS HDUs. Pluggable `ArchiveCodec` / `CodecRegistry` and `FitsHduHandler` interfaces make adding future formats or FITS tables straightforward.
 - **High-Precision Time & Physics State**: Three-part `MJD(int_day, int_sec, frac_sec)` preserving sub-femtosecond precision; explicit differential dedispersion state tracking (`applied_dm`, `applied_dm_ref_mhz`) prevents double-correction.
-- **Zero-Network Offline Build**: Lightweight dependencies (`spdlog`, `PocketFFT`, `CLI11`, `nlohmann/json`, `Catch2`, and the C11 [pgplot](https://github.com/astronomy-software-hub/pgplot) rewrite) are vendored in [`third_party/`](third_party/README.md). Only **CFITSIO** is required from the OS/Homebrew.
+- **Zero-Network Offline Build**: Lightweight dependencies (`spdlog`, `PocketFFT`, `CLI11`, `nlohmann/json`, `Catch2`, Dear ImGui + ImPlot, and the C11 [pgplot](https://github.com/astronomy-software-hub/pgplot) rewrite) are vendored in [`third_party/`](third_party/README.md). Only **CFITSIO** is required from the OS/Homebrew.
 - **Clear Structured Logging**: Backed privately by `spdlog` with per-module loggers (`core`, `io.psrfits`, `ops`, `rfi`, `plot`, `cli`). All logs go strictly to `stderr`, keeping `stdout` clean for `--json` and shell pipelines.
 - **Publication & Interactive Plotting**: Optional `phasar_plot` module powered by the vendored C11 PGPLOT rewrite outputs anti-aliased PNG, native vector PDF, LaTeX, PostScript, and native `/SDL` windows — while keeping all core/signal libraries 100% graphics-free (`-DPHASAR_WITH_PGPLOT=OFF` for headless HPC clusters).
 - **Verified Against PSRCHIVE**: Automated golden regression tests compare `phasar` (`dedisperse + pscrunch + fscrunch + tscrunch`) directly against PSRCHIVE `pam -DFTp` (max relative error `8.37e-6`, within 0.5 int16 LSB).
+
+---
+
+## Screenshots
+
+| `psrpazi` — pazi-compatible PGPLOT zapper | `psrgui` — Dear ImGui + ImPlot workbench |
+| :---: | :---: |
+| ![psrpazi](docs/images/psrpazi.png) | ![psrgui](docs/images/psrgui.png) |
+
+`psrpazi` is shown with all subints integrated (`a`), the per-channel cursor
+line, the live frequency scale, the total profile and the information header.
+`psrgui` shows the profile, dynamic spectrum, phase-vs-time and per-cell S/N
+views with the DM sweep and RFI tools.
 
 ---
 
@@ -215,5 +228,6 @@ g++ -std=c++17 main.cpp -o my_app $(pkg-config --cflags --libs --static phasar)
 | **Phase 2A** | `phasar_timing`: pure C++ `PolycoPredictor` (TEMPO1) + `Chebyshev2DPredictor` (tempo2 ChebyModelSet) + Taylor (1992) Fourier-domain TOA fit + `psrtoa`; golden-verified against `pat -A PGS` | Done |
 | **Phase 2B** | `phasar_pol`: PSRCHIVE-exact `Coherence <-> Stokes` conversion (linear & circular feeds), differential `defaraday`, RM synthesis + `psrrm` | Done |
 | **Phase 2C (python)** | `pybind11` zero-copy NumPy package: `phasar.load/save`, `Archive.data()` views, ops & RFI wrappers; installed into `lib/python3.X/site-packages` | Done |
-| **Phase 2C (cal)** | Noise-diode / flux calibration (`psrcal`) | Planned |
-| **Phase 3** | `phasar_gui` (Dear ImGui + ImPlot interactive workbench), Ceres measurement equation solver, optional additional format codecs | Planned |
+| **Phase 2C (cal)** | Single-axis noise-diode / flux calibration (`psrcal`) | Done |
+| **Phase 3** | `phasar_gui` (Dear ImGui + ImPlot interactive workbench) | Done |
+| **Phase 4** | Ceres measurement-equation solver, optional additional format codecs | Planned |

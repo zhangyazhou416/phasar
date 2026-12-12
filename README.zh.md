@@ -9,10 +9,20 @@
 - **零转置 4D 连续内存模型**：将全部脉冲轮廓存于单块 64 字节对齐的连续 `[nsub, npol, nchan, nbin]` 张量中，与 PSRFITS `SUBINT` 磁盘序直接一致，彻底消除数十万次碎片化堆分配。
 - **纯 CFITSIO API PSRFITS + 双层扩展接口**：不依赖外部 `psrheader.fits` 模板文件，完整支持 `PRIMARY`、`SUBINT`、`HISTORY`、`PSRPARAM`、`POLYCO`、`T2PREDICT` 读写，并自动无损透传未解析的 FITS 扩展表；通过 `ArchiveCodec` / `CodecRegistry` 与 `FitsHduHandler` 预留格式级与表级扩展能力。
 - **高精度时刻与可逆物理状态机**：三段式 `MJD(int_day, int_sec, frac_sec)` 保留亚飞秒级测时精度；显式追踪已施加的 `applied_dm` / `applied_dm_ref_mhz`，差分消色散天然幂等，杜绝重复变换。
-- **全离线依赖，零外网构建**：轻量第三方依赖（`spdlog`、`PocketFFT`、`CLI11`、`nlohmann/json`、`Catch2` 及 C11 重写版 [pgplot](https://github.com/astronomy-software-hub/pgplot)）均已离线内置于 [`third_party/`](third_party/README.md)，系统层面仅需安装 **CFITSIO**。
+- **全离线依赖，零外网构建**：轻量第三方依赖（`spdlog`、`PocketFFT`、`CLI11`、`nlohmann/json`、`Catch2`、Dear ImGui + ImPlot 及 C11 重写版 [pgplot](https://github.com/astronomy-software-hub/pgplot)）均已离线内置于 [`third_party/`](third_party/README.md)，系统层面仅需安装 **CFITSIO**。
 - **清晰的分模块日志系统**：底层基于 `spdlog` 私有封装（不污染公共头文件），按模块输出（`core`、`io.psrfits`、`ops`、`rfi`、`plot`、`cli`）；全部日志严格输出到 `stderr`，确保 `stdout` 管道（`--json` / 表格）绝对干净。
 - **出版级与原生窗口绘图**：可选 `phasar_plot` 模块内置自研 C11 PGPLOT，一套代码直出抗锯齿 PNG、原生矢量 PDF、LaTeX、PostScript 及 `/SDL` 跨平台原生窗口；核心计算库始终零图形依赖，HPC 无头节点传 `-DPHASAR_WITH_PGPLOT=OFF` 即可关闭。
 - **黄金数值验证**：自动化回归测试直接对标 PSRCHIVE `pam -DFTp`（含负带宽、色散延迟、零权重通道与 Coherence 全偏振），最大相对误差 `8.37 × 10⁻⁶`（在 0.5 个 int16 LSB 量化极限内）。
+
+---
+
+## 截图
+
+| `psrpazi` — 兼容 pazi 的 PGPLOT 消干扰器 | `psrgui` — Dear ImGui + ImPlot 工作台 |
+| :---: | :---: |
+| ![psrpazi](docs/images/psrpazi.png) | ![psrgui](docs/images/psrgui.png) |
+
+`psrpazi` 截图为按 `a` 累计全部子积分后的动态谱，带通道光标横线、实时频率刻度、总轮廓与顶部信息栏；`psrgui` 展示轮廓、动态谱、相位-时间与逐格 S/N 视图，以及 DM 扫描和 RFI 工具。
 
 ---
 
@@ -215,5 +225,6 @@ g++ -std=c++17 main.cpp -o my_app $(pkg-config --cflags --libs --static phasar)
 | **Phase 2A** | `phasar_timing`：纯 C++ `PolycoPredictor`（TEMPO1）+ `Chebyshev2DPredictor`（tempo2 ChebyModelSet）+ Taylor (1992) 傅里叶域测时 + `psrtoa`；黄金验证对标本机 `pat -A PGS` | 已完成 |
 | **Phase 2B** | `phasar_pol`：PSRCHIVE 精确一致的 `Coherence ↔ Stokes` 基变换（线/圆馈源）、差分 `defaraday` 去法拉第、RM synthesis + `psrrm` | 已完成 |
 | **Phase 2C（Python）** | `pybind11` 零拷贝 NumPy 绑定：`phasar.load/save`、`Archive.data()` 视图、算子与 RFI 封装；安装至 `lib/python3.X/site-packages` | 已完成 |
-| **Phase 2C（定标）** | 噪声管/通量定标（`psrcal`） | 规划中 |
-| **Phase 3** | `phasar_gui`（Dear ImGui + ImPlot 交互工作台）、Ceres 偏振测量方程引擎、按需扩展其他格式编解码器 | 规划中 |
+| **Phase 2C（定标）** | 单轴噪声管/通量定标（`psrcal`） | 已完成 |
+| **Phase 3** | `phasar_gui`（Dear ImGui + ImPlot 交互工作台） | 已完成 |
+| **Phase 4** | Ceres 偏振测量方程引擎、按需扩展其他格式编解码器 | 规划中 |
