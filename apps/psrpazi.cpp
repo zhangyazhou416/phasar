@@ -57,7 +57,7 @@ constexpr double kMowSmoothTurns = 0.02; // pazi/Mower median smoothing
 // the narrow right margin that carries the frequency scale.
 constexpr float kMainVpX0 = 0.08f, kMainVpX1 = 0.92f;
 constexpr float kMainVpY0 = 0.28f, kMainVpY1 = 0.90f;
-constexpr float kTotalVpY0 = 0.08f, kTotalVpY1 = 0.22f;
+constexpr float kTotalVpY0 = 0.10f, kTotalVpY1 = 0.23f;
 constexpr float kHeaderVpY0 = 0.925f, kHeaderVpY1 = 0.998f;
 constexpr float kAxisVpX0 = kMainVpX1, kAxisVpX1 = 0.99f;
 
@@ -534,9 +534,11 @@ void PaziApp::draw_frequency_axis(double vis_lo, double vis_hi) {
         const float tick_y[2] = {static_cast<float>(y), static_cast<float>(y)};
         pg.line(tick_x, tick_y, 2, 1, 1);
         std::snprintf(label, sizeof(label), "%.0f", frequency);
-        pg.text(0.12, y, label, 1, 0.8f);
+        // Match the font size of the left-hand Channel tick labels (default
+        // scale 1.0).
+        pg.text(0.12, y, label, 1, 1.0f);
     }
-    pg.text_rotated(0.86, 0.5 * (vis_lo + vis_hi), 90.0, 0.5, "Frequency (MHz)", 1, 0.75f);
+    pg.text_rotated(0.86, 0.5 * (vis_lo + vis_hi), 90.0, 0.5, "Frequency (MHz)", 1, 1.0f);
 }
 
 void PaziApp::draw_time_image() {
@@ -650,7 +652,13 @@ void PaziApp::draw_total_profile() {
              static_cast<double>(vmin - pad), static_cast<double>(vmax + pad));
     pg.frame("BCNST", "BCNST");
     pg.line(phase.data(), total_profile_.data(), static_cast<int>(nb));
-    pg.labels("Pulse Phase", "Total");
+    pg.labels("", "Total");
+
+    // The single shared phase-axis title is placed at the bottom of the page
+    // (below the total strip's tick labels) so it is not clipped by the
+    // window edge.
+    pg.panel(0.0f, 1.0f, 0.005f, 0.055f, 0.0, 1.0, 0.0, 1.0);
+    pg.text_centered(0.5, 0.5, "Pulse Phase", 1, 1.0f);
 }
 
 void PaziApp::draw_status(double y_top) {
