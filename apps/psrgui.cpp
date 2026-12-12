@@ -174,7 +174,10 @@ void refresh_view(const Archive& arch, ViewState& view) {
                 const auto st = ops::compute_profile_stats(cell.data(), view.nbin);
                 cell_snr = static_cast<float>(st.snr);
             }
-            view.dyn_spectrum[is * view.nchan + ic] = cell_snr;
+            // ImPlot::PlotHeatmap draws data row 0 at the TOP (reverse_y is
+            // hardcoded true), so store subint i in row (nsub-1-i) to keep
+            // the image aligned with the Y axis labels and the click mapping.
+            view.dyn_spectrum[(view.nsub - 1 - is) * view.nchan + ic] = cell_snr;
         }
 }
 
@@ -598,29 +601,36 @@ int main(int argc, char** argv) {
                         // Use weighted mean across subintegrations for a stable view.
                         static std::vector<float> fp_data;
                         fp_data.resize(view.nchan * view.nbin);
+                        // ImPlot::PlotHeatmap hardcodes reverse_y: data row 0
+                        // is drawn at the TOP of the plot, while the Y axis
+                        // labels increase upward. Store channel i in row
+                        // (nchan-1-i) so the image, the axis labels, and the
+                        // mouse->cell mapping all agree.
+                        const std::size_t fp_row_base = view.nchan - 1;
                         for (std::size_t ic = 0; ic < view.nchan; ++ic) {
+                            const std::size_t fp_row = fp_row_base - ic;
                             double wsum = 0.0;
                             for (std::size_t ib = 0; ib < view.nbin; ++ib)
-                                fp_data[ic * view.nbin + ib] = 0.0f;
+                                fp_data[fp_row * view.nbin + ib] = 0.0f;
                             for (std::size_t is = 0; is < view.nsub; ++is) {
                                 const float w = arch->weight(is, ic);
                                 if (w <= 0.0f) continue;
                                 for (std::size_t ib = 0; ib < view.nbin; ++ib)
-                                    fp_data[ic * view.nbin + ib] +=
+                                    fp_data[fp_row * view.nbin + ib] +=
                                         w * total_intensity_at(*arch, is, ic, ib);
                                 wsum += static_cast<double>(w);
                             }
                             if (wsum > 0.0) {
                                 for (std::size_t ib = 0; ib < view.nbin; ++ib)
-                                    fp_data[ic * view.nbin + ib] =
-                                        static_cast<float>(fp_data[ic * view.nbin + ib] / wsum);
+                                    fp_data[fp_row * view.nbin + ib] =
+                                        static_cast<float>(fp_data[fp_row * view.nbin + ib] / wsum);
                             }
                             // Display-only baseline subtraction: real profiles
                             // carry a large DC offset that would otherwise map
                             // the flat off-pulse region onto the bright end of
                             // the colormap and wash out the whole image (pazi
                             // removes the baseline before scaling too).
-                            float* row = &fp_data[ic * view.nbin];
+                            float* row = &fp_data[fp_row * view.nbin];
                             const auto base =
                                 ops::find_baseline(row, view.nbin, 0.15);
                             for (std::size_t ib = 0; ib < view.nbin; ++ib)
@@ -677,25 +687,28 @@ int main(int argc, char** argv) {
                     if (ImPlot::BeginPlot("##timephase")) {
                         static std::vector<float> tp_data;
                         tp_data.resize(view.nsub * view.nbin);
+                        // Same reverse_y row flip as the frequency-phase panel.
+                        const std::size_t tp_row_base = view.nsub - 1;
                         for (std::size_t is = 0; is < view.nsub; ++is) {
+                            const std::size_t tp_row = tp_row_base - is;
                             double wsum = 0.0;
                             for (std::size_t ib = 0; ib < view.nbin; ++ib)
-                                tp_data[is * view.nbin + ib] = 0.0f;
+                                tp_data[tp_row * view.nbin + ib] = 0.0f;
                             for (std::size_t ic = 0; ic < view.nchan; ++ic) {
                                 const float w = arch->weight(is, ic);
                                 if (w <= 0.0f) continue;
                                 for (std::size_t ib = 0; ib < view.nbin; ++ib)
-                                    tp_data[is * view.nbin + ib] +=
+                                    tp_data[tp_row * view.nbin + ib] +=
                                         w * total_intensity_at(*arch, is, ic, ib);
                                 wsum += static_cast<double>(w);
                             }
                             if (wsum > 0.0) {
                                 for (std::size_t ib = 0; ib < view.nbin; ++ib)
-                                    tp_data[is * view.nbin + ib] =
-                                        static_cast<float>(tp_data[is * view.nbin + ib] / wsum);
+                                    tp_data[tp_row * view.nbin + ib] =
+                                        static_cast<float>(tp_data[tp_row * view.nbin + ib] / wsum);
                             }
                             // Display-only baseline subtraction (see freq-phase).
-                            float* row = &tp_data[is * view.nbin];
+                            float* row = &tp_data[tp_row * view.nbin];
                             const auto base =
                                 ops::find_baseline(row, view.nbin, 0.15);
                             for (std::size_t ib = 0; ib < view.nbin; ++ib)
