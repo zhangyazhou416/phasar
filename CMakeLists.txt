@@ -3,6 +3,13 @@ cmake_minimum_required(VERSION 3.18)
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" PHASAR_VERSION_STRING)
 string(STRIP "${PHASAR_VERSION_STRING}" PHASAR_VERSION_STRING)
 
+# Release pipelines inject the version from the pushed git tag (vX.Y.Z) so
+# packages and libraries carry the release version; local builds keep the
+# checked-in VERSION file.
+if(DEFINED ENV{PHASAR_PACKAGE_VERSION})
+    set(PHASAR_VERSION_STRING "$ENV{PHASAR_PACKAGE_VERSION}")
+endif()
+
 project(phasar
     VERSION ${PHASAR_VERSION_STRING}
     DESCRIPTION "Modern C++17 pulsar folded-archive processing framework"
