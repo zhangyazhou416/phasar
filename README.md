@@ -118,6 +118,8 @@ Standalone `psr*` executables (`apps/psr*.cpp` maps 1:1 to `bin/psr*`):
 | `psrtoa` | `pat` | Fourier-domain (Taylor 1992) TOA measurement with pure C++ Polyco / tempo2-Chebyshev predictors |
 | `psrrm` | `rmfit` | Rotation-measure search (RM synthesis) and Faraday correction of 4-pol archives |
 | `psrplot` | `pav`, `psrplot` | Publication PDF/PNG/LaTeX or `/SDL` interactive window |
+| `psrpazi` | `pazi` | PGPLOT keyboard/cursor zapper: f/t/b modes, right-click zap, bin editing, undo, save |
+| `psrgui` | `pazi` | Dear ImGui workbench: heatmaps, rubber-band RFI flagging, DM preview, phase bin zapping |
 
 ### Examples
 

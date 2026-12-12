@@ -60,4 +60,28 @@ endif()
 
 if(PHASAR_WITH_PGPLOT)
     phasar_add_app(psrplot phasar::plot phasar::io)
+
+    # psrpazi — pazi-compatible interactive zapper on C11 PGPLOT
+    add_executable(psrpazi psrpazi.cpp)
+    target_include_directories(psrpazi PRIVATE
+        ${PROJECT_SOURCE_DIR}/src
+        ${PROJECT_SOURCE_DIR}/include
+    )
+    target_compile_definitions(psrpazi PRIVATE
+        PHASAR_VERSION_STRING="${PROJECT_VERSION}"
+    )
+    target_link_libraries(psrpazi PRIVATE
+        phasar_pgplot_objs
+        phasar::rfi phasar::ops phasar::io phasar::core
+        ${PHASAR_PGPLOT_LINK_LIBS}
+        $<BUILD_INTERFACE:phasar_cli11>
+        $<BUILD_INTERFACE:phasar_warnings>
+        $<BUILD_INTERFACE:phasar_internal_logging>
+    )
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        target_compile_options(psrpazi PRIVATE -Wno-array-bounds)
+    endif()
+    install(TARGETS psrpazi
+        RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}" COMPONENT runtime
+    )
 endif()

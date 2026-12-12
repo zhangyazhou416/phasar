@@ -118,6 +118,8 @@ cpack -G TXZ   # 便携压缩包
 | `psrtoa` | `pat` | 傅里叶域（Taylor 1992）测时，内置纯 C++ Polyco / tempo2 切比雪夫相位预测器 |
 | `psrrm` | `rmfit` | 旋转测量（RM）搜索与四偏振档案的法拉第改正 |
 | `psrplot` | `pav`, `psrplot` | 输出 `/SDL` 交互窗口或出版级 PDF / PNG / LaTeX / PS 图 |
+| `psrpazi` | `pazi` | PGPLOT 键盘/光标消干扰器：f/t/b 模式、右键屏蔽、相位区间编辑、撤销、保存 |
+| `psrgui` | `pazi` | Dear ImGui 工作台：热图、框选 RFI 屏蔽、DM 实时预览、相位区间删除 |
 
 ### 常用示例
 
