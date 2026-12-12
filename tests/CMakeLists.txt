@@ -11,6 +11,7 @@ add_executable(phasar_unit_tests
     unit/test_rfi.cpp
     unit/test_timing.cpp
     unit/test_timing_fit.cpp
+    unit/test_jpl_ephemeris.cpp
     unit/test_pol.cpp
     unit/test_calibrator.cpp
     golden/test_golden_pam.cpp
@@ -38,6 +39,11 @@ target_include_directories(phasar_unit_tests
         ${CMAKE_SOURCE_DIR}/src
 )
 target_link_libraries(phasar_unit_tests PRIVATE $<BUILD_INTERFACE:phasar_internal_logging>)
+
+# Vendored data files referenced by the tests (JPL SPK ephemeris).
+target_compile_definitions(phasar_unit_tests PRIVATE
+    PHASAR_EPHEMERIS_DIR="${CMAKE_SOURCE_DIR}/third_party/ephemeris"
+)
 
 if(PHASAR_WITH_PGPLOT)
     target_sources(phasar_unit_tests PRIVATE unit/test_plot.cpp)

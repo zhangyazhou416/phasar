@@ -7,6 +7,7 @@ add_library(phasar_timing
     fourier_shift.cpp
     toa.cpp
     fit.cpp
+    jpl_ephemeris.cpp
 )
 add_library(phasar::timing ALIAS phasar_timing)
 
