@@ -61,6 +61,10 @@ class Pg {
     void text_rotated(double x, double y, double angle, double fjust, std::string_view text,
                       int color = 1, float text_scale = 1.0f);
 
+    /// Draw right-justified text: x_right is where the string ends.
+    void text_right(double x_right, double y, std::string_view text, int color = 1,
+                    float text_scale = 1.0f);
+
     /// Install PSRCHIVE's "heat" colour map (pazi's default).
     void heat_colormap();
 

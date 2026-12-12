@@ -133,6 +133,15 @@ void Pg::text_rotated(double x, double y, double angle, double fjust, std::strin
     cpgsci(1);
 }
 
+void Pg::text_right(double x_right, double y, std::string_view text, int color, float text_scale) {
+    std::string copy(text);
+    cpgsci(color);
+    cpgsch(text_scale);
+    cpgptxt(static_cast<float>(x_right), static_cast<float>(y), 0.0f, 1.0f, copy.c_str());
+    cpgsch(1.0f);
+    cpgsci(1);
+}
+
 void Pg::heat_colormap() {
     // PSRCHIVE pgplot::ColourMap::Heat — pazi's default image palette.
     static constexpr float l[] = {0.0f, 0.2f, 0.4f, 0.6f, 1.0f};

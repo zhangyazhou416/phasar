@@ -58,7 +58,7 @@ constexpr double kMowSmoothTurns = 0.02; // pazi/Mower median smoothing
 constexpr float kMainVpX0 = 0.08f, kMainVpX1 = 0.92f;
 constexpr float kMainVpY0 = 0.28f, kMainVpY1 = 0.90f;
 constexpr float kTotalVpY0 = 0.10f, kTotalVpY1 = 0.23f;
-constexpr float kHeaderVpY0 = 0.925f, kHeaderVpY1 = 0.998f;
+constexpr float kHeaderVpY0 = 0.915f, kHeaderVpY1 = 0.998f;
 constexpr float kAxisVpX0 = kMainVpX1, kAxisVpX1 = 0.99f;
 
 enum class Mode { Freq, Time, BinZap };
@@ -241,10 +241,9 @@ class PaziApp {
     void draw_time_image();
     void draw_binzap_profile();
     void draw_total_profile();
-    void draw_status(double y_top);
     void draw_pending_row_marker();
     void select_main_panel();
-    double status_y(double visible_bottom, double visible_top) const;
+    std::string status_text() const;
 
     // ---- input -------------------------------------------------------
     void handle_key(char key, double x, double y);
@@ -452,12 +451,9 @@ void PaziApp::draw() {
     pg.flush();
 }
 
-double PaziApp::status_y(double visible_bottom, double visible_top) const {
-    return visible_bottom + 0.93 * (visible_top - visible_bottom);
-}
-
 void PaziApp::draw_header() {
-    // Two lines of basic information at the very top of the page.
+    // Basic information at the top of the page; the mode/status line sits in
+    // the top-right corner, above the image.
     char line1[512];
     char line2[512];
 
@@ -475,8 +471,9 @@ void PaziApp::draw_header() {
                   zoomed_ ? " | zoomed (r resets)" : "");
 
     pg_->panel(0.02f, 0.98f, kHeaderVpY0, kHeaderVpY1, 0.0, 1.0, 0.0, 1.0);
-    pg_->text_centered(0.5, 0.60, line1, 1, 0.8f);
-    pg_->text_centered(0.5, 0.12, line2, 1, 0.8f);
+    pg_->text_centered(0.5, 0.78, line1, 1, 0.75f);
+    pg_->text_centered(0.5, 0.46, line2, 1, 0.75f);
+    pg_->text_right(1.0, 0.12, status_text(), 1, 0.7f);
 }
 
 void PaziApp::draw_freq_image() {
@@ -524,7 +521,6 @@ void PaziApp::draw_freq_image() {
     pg.frame("BCNST", "BCNSTV");
     draw_pending_row_marker();
     pg.labels("", "Channel");
-    draw_status(status_y(vis_lo, vis_hi));
     draw_frequency_axis(vis_lo, vis_hi);
 }
 
@@ -627,7 +623,6 @@ void PaziApp::draw_time_image() {
     pg.frame("BCNST", "BCNSTV");
     draw_pending_row_marker();
     pg.labels("", "Subint");
-    draw_status(status_y(vis_lo, vis_hi));
 }
 
 void PaziApp::draw_binzap_profile() {
@@ -674,7 +669,6 @@ void PaziApp::draw_binzap_profile() {
         pg.line(xs, ys, 2, 2, 2);
     }
     pg.labels("", "Flux");
-    draw_status(status_y(world_y0, world_y1));
 }
 
 void PaziApp::draw_total_profile() {
@@ -721,8 +715,7 @@ void PaziApp::draw_total_profile() {
     pg.text_centered(0.5, 0.5, "Pulse Phase", 1, 1.0f);
 }
 
-void PaziApp::draw_status(double y_top) {
-    std::string line;
+std::string PaziApp::status_text() const {
     const char* dedisp = dedispersed_applied_ ? " [dedisp]" : "";
     char buffer[256];
     if (mode_ == Mode::Freq) {
@@ -735,15 +728,12 @@ void PaziApp::draw_status(double y_top) {
         std::snprintf(buffer, sizeof(buffer), "mode=binzap %zu/%zu%s", view_index_, nsub() - 1,
                       dedisp);
     }
-    line = buffer;
+    std::string line = buffer;
     if (!message_.empty()) {
         line += " | ";
         line += message_;
     }
-    // Centre the status line over the visible phase range (which shrinks
-    // when binzap mode is zoomed).
-    const double x_center = (mode_ == Mode::BinZap && zoomed_) ? 0.5 * (zoom_lo_ + zoom_hi_) : 0.5;
-    pg_->text_centered(x_center, y_top, line, 1, 0.7f);
+    return line;
 }
 
 void PaziApp::select_main_panel() {
