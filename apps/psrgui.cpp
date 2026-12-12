@@ -5,6 +5,7 @@
 // mouse-driven RFI flagging, real-time DM sweep preview, and scrunch
 // operators backed by the same phasar::ops / phasar::rfi engine as the CLI.
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <memory>
@@ -86,6 +87,46 @@ struct ViewState {
     bool        valid = false;
 };
 
+/// Robust color range for heatmaps: the [p_lo, p_hi] percentiles of the
+/// data instead of raw min/max. Real observations often contain extreme
+/// outliers (noisy band edges, strong RFI) that would otherwise crush the
+/// whole image into one end of the colormap.
+void robust_color_range(const std::vector<float>& data, double p_lo, double p_hi,
+                        double& lo, double& hi) {
+    std::vector<float> sorted;
+    sorted.reserve(data.size());
+    for (float v : data) {
+        if (std::isfinite(v)) sorted.push_back(v);
+    }
+    if (sorted.empty()) {
+        lo = 0.0;
+        hi = 1.0;
+        return;
+    }
+    std::sort(sorted.begin(), sorted.end());
+    const auto at = [&](double q) {
+        const std::size_t idx = static_cast<std::size_t>(
+            std::clamp(q, 0.0, 1.0) * static_cast<double>(sorted.size() - 1));
+        return static_cast<double>(sorted[idx]);
+    };
+    lo = at(p_lo);
+    hi = at(p_hi);
+    if (!(hi > lo)) hi = lo + 1.0;
+}
+
+/// Accumulate total intensity per (subint, chan) cell: pol 0 plus pol 1 for
+/// Coherence/PPQQ archives (the AA+BB -> Stokes I convention), else pol 0.
+inline float total_intensity_at(const Archive& arch, std::size_t isub,
+                                std::size_t ichan, std::size_t ibin) {
+    const float* p0 = arch.profile_ptr(isub, 0, ichan);
+    if (arch.npol() >= 2 &&
+        (arch.state.pol_state == PolState::Coherence ||
+         arch.state.pol_state == PolState::PPQQ)) {
+        return p0[ibin] + arch.profile_ptr(isub, 1, ichan)[ibin];
+    }
+    return p0[ibin];
+}
+
 void refresh_view(const Archive& arch, ViewState& view) {
     view.nsub  = arch.nsub();
     view.npol  = arch.npol();
@@ -106,9 +147,8 @@ void refresh_view(const Archive& arch, ViewState& view) {
         for (std::size_t ic = 0; ic < view.nchan; ++ic) {
             const float w = arch.weight(is, ic);
             if (w <= 0.0f) continue;
-            const float* p = arch.profile_ptr(is, 0, ic);
             for (std::size_t ib = 0; ib < view.nbin; ++ib)
-                view.profile[ib] += w * p[ib];
+                view.profile[ib] += w * total_intensity_at(arch, is, ic, ib);
             wsum += static_cast<double>(w);
         }
     if (wsum > 0.0)
@@ -121,8 +161,10 @@ void refresh_view(const Archive& arch, ViewState& view) {
         for (std::size_t ic = 0; ic < view.nchan; ++ic) {
             float rms = 0.0f;
             if (arch.weight(is, ic) > 0.0f) {
-                const auto st = ops::compute_profile_stats(
-                    arch.profile_ptr(is, 0, ic), view.nbin);
+                std::vector<float> cell(view.nbin);
+                for (std::size_t ib = 0; ib < view.nbin; ++ib)
+                    cell[ib] = total_intensity_at(arch, is, ic, ib);
+                const auto st = ops::compute_profile_stats(cell.data(), view.nbin);
                 rms = static_cast<float>(st.rms);
             }
             view.dyn_spectrum[is * view.nchan + ic] = rms;
@@ -233,7 +275,6 @@ int main(int argc, char** argv) {
         auto update_dm_preview = [&]() {
             // Work on a copy: pscrunch to intensity, dedisperse with trial DM.
             Archive preview = *arch;
-            ops::pscrunch(preview, false);
             ops::DedisperseOptions dopt;
             dopt.dm = dm_preview;
             dopt.record_history = false;
@@ -244,8 +285,11 @@ int main(int argc, char** argv) {
             ops::TscrunchOptions topt;
             topt.record_history = false;
             ops::tscrunch(preview, topt);
-            dm_preview_profile.assign(preview.profile_ptr(0, 0, 0),
-                                      preview.profile_ptr(0, 0, 0) + preview.nbin());
+            // Total intensity (AA+BB when applicable) to match the archive
+            // profile amplitude exactly, so the overlay aligns with the curve.
+            dm_preview_profile.resize(preview.nbin());
+            for (std::size_t ib = 0; ib < preview.nbin(); ++ib)
+                dm_preview_profile[ib] = total_intensity_at(preview, 0, 0, ib);
         };
 
         // ==================================================================
@@ -509,9 +553,9 @@ int main(int argc, char** argv) {
                             for (std::size_t is = 0; is < view.nsub; ++is) {
                                 const float w = arch->weight(is, ic);
                                 if (w <= 0.0f) continue;
-                                const float* p = arch->profile_ptr(is, 0, ic);
                                 for (std::size_t ib = 0; ib < view.nbin; ++ib)
-                                    fp_data[ic * view.nbin + ib] += w * p[ib];
+                                    fp_data[ic * view.nbin + ib] +=
+                                        w * total_intensity_at(*arch, is, ic, ib);
                                 wsum += static_cast<double>(w);
                             }
                             if (wsum > 0.0)
@@ -531,11 +575,13 @@ int main(int argc, char** argv) {
                         // sliver. Pass explicit bounds matching the axes:
                         //   rows -> Y (channel): [-0.5, nchan-0.5]
                         //   cols -> X (phase):   [0, 1]
+                        double fp_lo = 0.0, fp_hi = 1.0;
+                        robust_color_range(fp_data, 0.02, 0.98, fp_lo, fp_hi);
                         ImPlot::PushColormap(ImPlotColormap_Viridis);
                         ImPlot::PlotHeatmap("##fp", fp_data.data(),
                                             static_cast<int>(view.nchan),
                                             static_cast<int>(view.nbin),
-                                            0.0, 0.0, nullptr,
+                                            fp_lo, fp_hi, nullptr,
                                             ImPlotPoint(0.0, -0.5),
                                             ImPlotPoint(1.0,
                                                         static_cast<double>(view.nchan) - 0.5));
@@ -571,9 +617,9 @@ int main(int argc, char** argv) {
                             for (std::size_t ic = 0; ic < view.nchan; ++ic) {
                                 const float w = arch->weight(is, ic);
                                 if (w <= 0.0f) continue;
-                                const float* p = arch->profile_ptr(is, 0, ic);
                                 for (std::size_t ib = 0; ib < view.nbin; ++ib)
-                                    tp_data[is * view.nbin + ib] += w * p[ib];
+                                    tp_data[is * view.nbin + ib] +=
+                                        w * total_intensity_at(*arch, is, ic, ib);
                                 wsum += static_cast<double>(w);
                             }
                             if (wsum > 0.0)
@@ -589,11 +635,13 @@ int main(int argc, char** argv) {
                                                 ImPlotCond_Always);
                         // Explicit bounds: rows -> Y (subint) [-0.5, nsub-0.5],
                         // cols -> X (phase) [0, 1].
+                        double tp_lo = 0.0, tp_hi = 1.0;
+                        robust_color_range(tp_data, 0.02, 0.98, tp_lo, tp_hi);
                         ImPlot::PushColormap(ImPlotColormap_Viridis);
                         ImPlot::PlotHeatmap("##tp", tp_data.data(),
                                             static_cast<int>(view.nsub),
                                             static_cast<int>(view.nbin),
-                                            0.0, 0.0, nullptr,
+                                            tp_lo, tp_hi, nullptr,
                                             ImPlotPoint(0.0, -0.5),
                                             ImPlotPoint(1.0,
                                                         static_cast<double>(view.nsub) - 0.5));
@@ -612,11 +660,13 @@ int main(int argc, char** argv) {
                                                 ImPlotCond_Always);
                         // Explicit bounds: rows -> Y (subint) [-0.5, nsub-0.5],
                         // cols -> X (channel) [-0.5, nchan-0.5].
+                        double ds_lo = 0.0, ds_hi = 1.0;
+                        robust_color_range(view.dyn_spectrum, 0.05, 0.95, ds_lo, ds_hi);
                         ImPlot::PushColormap(ImPlotColormap_Viridis);
                         ImPlot::PlotHeatmap("##rms", view.dyn_spectrum.data(),
                                             static_cast<int>(view.nsub),
                                             static_cast<int>(view.nchan),
-                                            0.0, 0.0, nullptr,
+                                            ds_lo, ds_hi, nullptr,
                                             ImPlotPoint(-0.5, -0.5),
                                             ImPlotPoint(static_cast<double>(view.nchan) - 0.5,
                                                         static_cast<double>(view.nsub) - 0.5));
