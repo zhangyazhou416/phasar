@@ -114,15 +114,28 @@ inline std::string trim_fits_string(const char* s) {
     return (start > 0) ? out.substr(start) : out;
 }
 
+inline bool is_psrfits_unset_placeholder(fitsfile* fptr, const char* key) {
+    int  st              = 0;
+    char raw[FLEN_VALUE] = {};
+    fits_read_key_str(fptr, key, raw, nullptr, &st);
+    fits_clear_errmsg();
+    return (st == 0) && (trim_fits_string(raw) == "*");
+}
+
 inline std::optional<std::string> read_key_str(fitsfile* fptr, const char* key) {
-    int  status        = 0;
+    int  status          = 0;
     char val[FLEN_VALUE] = {};
     fits_read_key_str(fptr, key, val, nullptr, &status);
     if (status == KEY_NO_EXIST || status == VALUE_UNDEFINED) {
+        fits_clear_errmsg();
         return std::nullopt;
     }
     check_fits(status, std::string("fits_read_key_str(") + key + ")");
-    return trim_fits_string(val);
+    std::string trimmed = trim_fits_string(val);
+    if (trimmed == "*") {
+        return std::nullopt;
+    }
+    return trimmed;
 }
 
 inline std::optional<double> read_key_dbl(fitsfile* fptr, const char* key) {
@@ -130,7 +143,14 @@ inline std::optional<double> read_key_dbl(fitsfile* fptr, const char* key) {
     double val    = 0.0;
     fits_read_key_dbl(fptr, key, &val, nullptr, &status);
     if (status == KEY_NO_EXIST || status == VALUE_UNDEFINED) {
+        fits_clear_errmsg();
         return std::nullopt;
+    }
+    if (status == BAD_C2D || status == BAD_C2F) {
+        fits_clear_errmsg();
+        if (is_psrfits_unset_placeholder(fptr, key)) {
+            return std::nullopt;
+        }
     }
     check_fits(status, std::string("fits_read_key_dbl(") + key + ")");
     return val;
@@ -141,7 +161,14 @@ inline std::optional<long long> read_key_lng(fitsfile* fptr, const char* key) {
     long long val    = 0;
     fits_read_key_lnglng(fptr, key, &val, nullptr, &status);
     if (status == KEY_NO_EXIST || status == VALUE_UNDEFINED) {
+        fits_clear_errmsg();
         return std::nullopt;
+    }
+    if (status == BAD_C2I || status == BAD_C2D) {
+        fits_clear_errmsg();
+        if (is_psrfits_unset_placeholder(fptr, key)) {
+            return std::nullopt;
+        }
     }
     check_fits(status, std::string("fits_read_key_lnglng(") + key + ")");
     return val;

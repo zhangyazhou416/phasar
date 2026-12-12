@@ -275,6 +275,9 @@ void read_subint_hdu(fitsfile* fptr, Archive& arch, const ReadOptions& opt) {
     if (auto reffreq = read_key_dbl(fptr, "REFFREQ"); reffreq && *reffreq > 0.0) {
         arch.meta.centre_freq_mhz = *reffreq;
     }
+    if (auto chan_bw = read_key_dbl(fptr, "CHAN_BW"); chan_bw && *chan_bw != 0.0 && nchan > 0) {
+        arch.meta.bandwidth_mhz = (*chan_bw) * static_cast<double>(nchan);
+    }
     const double tbin_hdr = read_key_dbl(fptr, "TBIN").value_or(0.0);
 
     // Apply optional subintegration slice

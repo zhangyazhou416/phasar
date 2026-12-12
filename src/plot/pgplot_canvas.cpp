@@ -142,7 +142,7 @@ void PgplotCanvas::draw_labels(std::string_view xlabel, std::string_view ylabel,
     }
     if (!ylabel.empty()) {
         std::string yl(ylabel);
-        cpgmtxt("L", 3.6f, 0.5f, 0.5f, yl.c_str());
+        cpgmtxt("L", 4.6f, 0.5f, 0.5f, yl.c_str());
     }
     if (!title.empty()) {
         std::string tl(title);

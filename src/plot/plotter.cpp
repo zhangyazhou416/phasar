@@ -386,27 +386,27 @@ void render_archive(const Archive& arch, const PlotOptions& opt) {
 
     switch (opt.kind) {
         case PlotKind::Profile:
-            draw_profile_panel(canvas, view, 0.10f, 0.95f, 0.12f, 0.88f, "");
+            draw_profile_panel(canvas, view, 0.12f, 0.95f, 0.12f, 0.88f, "");
             break;
         case PlotKind::Polarization:
             draw_polarization_plot(canvas, view, "");
             break;
         case PlotKind::FreqPhase:
-            draw_freq_phase_panel(canvas, view, opt.colormap, 0.10f, 0.95f, 0.12f, 0.88f, "");
+            draw_freq_phase_panel(canvas, view, opt.colormap, 0.12f, 0.95f, 0.12f, 0.88f, "");
             break;
         case PlotKind::TimePhase:
-            draw_time_phase_panel(canvas, view, opt.colormap, 0.10f, 0.95f, 0.12f, 0.88f, "");
+            draw_time_phase_panel(canvas, view, opt.colormap, 0.12f, 0.95f, 0.12f, 0.88f, "");
             break;
         case PlotKind::DynamicSpectrum:
-            draw_dynspec_panel(canvas, view, opt.colormap, 0.10f, 0.95f, 0.12f, 0.88f, "");
+            draw_dynspec_panel(canvas, view, opt.colormap, 0.12f, 0.95f, 0.12f, 0.88f, "");
             break;
         case PlotKind::Summary:
-            draw_profile_panel(canvas, view, 0.10f, 0.46f, 0.58f, 0.88f, "Integrated Profile");
-            draw_freq_phase_panel(canvas, view, opt.colormap, 0.59f, 0.96f, 0.58f, 0.88f,
+            draw_profile_panel(canvas, view, 0.12f, 0.46f, 0.58f, 0.88f, "Integrated Profile");
+            draw_freq_phase_panel(canvas, view, opt.colormap, 0.60f, 0.96f, 0.58f, 0.88f,
                                   "Freq vs Phase");
-            draw_time_phase_panel(canvas, view, opt.colormap, 0.10f, 0.46f, 0.09f, 0.39f,
+            draw_time_phase_panel(canvas, view, opt.colormap, 0.12f, 0.46f, 0.09f, 0.39f,
                                   "Time vs Phase");
-            draw_dynspec_panel(canvas, view, opt.colormap, 0.59f, 0.96f, 0.09f, 0.39f,
+            draw_dynspec_panel(canvas, view, opt.colormap, 0.60f, 0.96f, 0.09f, 0.39f,
                                "Dynamic Spectrum (RMS)");
             break;
     }

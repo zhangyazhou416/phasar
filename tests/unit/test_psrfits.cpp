@@ -286,6 +286,39 @@ TEST_CASE("PsrfitsCodec losslessly preserves unknown FITS extension HDUs", "[io]
     fs::remove(f_out, ec);
 }
 
+TEST_CASE("PsrfitsCodec gracefully handles '*' unset template placeholder keywords",
+          "[io][psrfits]") {
+    const fs::path f_path = fs::temp_directory_path() / "phasar_star_placeholders.fits";
+    std::error_code ec;
+    fs::remove(f_path, ec);
+
+    const auto reg = phasar::io::CodecRegistry::create_default();
+    phasar::io::WriteOptions wopt;
+    wopt.overwrite = true;
+    reg.save(make_synthetic_archive(), f_path, "psrfits", wopt);
+
+    // Overwrite CHAN_DM in PRIMARY and TBIN in SUBINT with PSRFITS '*' unset placeholders
+    {
+        fitsfile* fptr   = nullptr;
+        int       status = 0;
+        fits_open_file(&fptr, f_path.c_str(), READWRITE, &status);
+        REQUIRE(status == 0);
+        fits_update_key_str(fptr, "CHAN_DM", "*", "unset placeholder", &status);
+        fits_update_key_str(fptr, "FD_HAND", "*", "unset placeholder", &status);
+        fits_movnam_hdu(fptr, BINARY_TBL, const_cast<char*>("SUBINT"), 0, &status);
+        fits_update_key_str(fptr, "TBIN", "*", "unset placeholder", &status);
+        fits_close_file(fptr, &status);
+        REQUIRE(status == 0);
+    }
+
+    const phasar::Archive loaded = reg.load(f_path);
+    REQUIRE(loaded.meta.source_name == "J0437-4715");
+    REQUIRE(loaded.state.dm == Catch::Approx(2.64476).margin(1e-9));
+    REQUIRE(loaded.folding_periods[0] > 0.0); // Recovered from HISTORY.TBIN fallback
+
+    fs::remove(f_path, ec);
+}
+
 TEST_CASE("CodecRegistry supports plugging in additional archive formats", "[io][ext]") {
     auto reg = phasar::io::CodecRegistry::create_default();
     REQUIRE(reg.registered_formats().size() == 1);

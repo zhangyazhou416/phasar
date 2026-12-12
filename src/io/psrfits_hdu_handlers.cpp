@@ -121,6 +121,7 @@ public:
         const int col_rm     = find_col_optional(fptr, "RM");
         const int col_ref    = find_col_optional(fptr, "REF_FREQ");
         const int col_ctr    = find_col_optional(fptr, "CTR_FREQ");
+        const int col_tbin   = find_col_optional(fptr, "TBIN");
 
         arch.history.clear();
         arch.history.reserve(static_cast<std::size_t>(nrows));
@@ -163,6 +164,17 @@ public:
             if (arch.state.faraday_corrected) {
                 arch.state.applied_rm         = (rm != 0.0) ? rm : arch.state.rm;
                 arch.state.applied_rm_ref_mhz = ref_f;
+            }
+
+            // Fallback folding period from HISTORY.TBIN if SUBINT lacked PERIOD and TBIN
+            const double hist_tbin = read_scalar_cell<double>(fptr, col_tbin, last, TDOUBLE, 0.0);
+            if (hist_tbin > 0.0 && arch.nbin() > 0) {
+                const double hist_period = hist_tbin * static_cast<double>(arch.nbin());
+                for (double& p : arch.folding_periods) {
+                    if (p <= 0.0) {
+                        p = hist_period;
+                    }
+                }
             }
         }
 
