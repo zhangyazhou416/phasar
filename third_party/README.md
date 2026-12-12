@@ -12,4 +12,4 @@ packages instead.
 | `cli11/` | [CLIUtils/CLI11](https://github.com/CLIUtils/CLI11) | v2.4.2 | BSD-3-Clause | CLI parsing (`phasar_cli`) |
 | `nlohmann_json/` | [nlohmann/json](https://github.com/nlohmann/json) | v3.11.3 | MIT | JSON inspect output & pipelines |
 | `pocketfft/` | [mreineck/pocketfft](https://github.com/mreineck/pocketfft) | cpp branch | BSD-3-Clause | Default R2C/C2R FFT engine (`phasar_ops`) |
-| `pgplot/` | C11 PGPLOT rewrite (local) | v1.1.1 | PGPLOT / local C11 rewrite | Optional publication & SDL plotting (`phasar_plot`) |
+| `pgplot/` | [astronomy-software-hub/pgplot](https://github.com/astronomy-software-hub/pgplot) C11 PGPLOT rewrite (local) | v1.1.1 | PGPLOT / local C11 rewrite | Optional publication & SDL plotting (`phasar_plot`) |
