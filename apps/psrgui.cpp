@@ -250,7 +250,7 @@ int main(int argc, char** argv) {
         //   R: 0 -> 1 over [0.00, 0.50], then 1
         //   G: 0 -> 1 over [0.25, 0.50], then 1
         //   B: 0 -> 1 over [0.50, 0.75], then 1
-        constexpr int kAfmhotSize = 64;
+        constexpr int kAfmhotSize = 256;
         std::vector<ImVec4> afmhot_table(static_cast<std::size_t>(kAfmhotSize));
         const auto afmhot_segment = [](double x, double x0, double x1,
                                        double y0, double y1) {
@@ -599,8 +599,10 @@ int main(int argc, char** argv) {
                         // sliver. Pass explicit bounds matching the axes:
                         //   rows -> Y (channel): [-0.5, nchan-0.5]
                         //   cols -> X (phase):   [0, 1]
+                        // Full data range, matching pazi's default PGIMAG
+                        // scaling: smooth gradients, no oversized white areas.
                         double fp_lo = 0.0, fp_hi = 1.0;
-                        robust_color_range(fp_data, 0.02, 0.98, fp_lo, fp_hi);
+                        robust_color_range(fp_data, 0.0, 1.0, fp_lo, fp_hi);
                         ImPlot::PushColormap(afmhot);
                         ImPlot::PlotHeatmap("##fp", fp_data.data(),
                                             static_cast<int>(view.nchan),
@@ -660,7 +662,7 @@ int main(int argc, char** argv) {
                         // Explicit bounds: rows -> Y (subint) [-0.5, nsub-0.5],
                         // cols -> X (phase) [0, 1].
                         double tp_lo = 0.0, tp_hi = 1.0;
-                        robust_color_range(tp_data, 0.02, 0.98, tp_lo, tp_hi);
+                        robust_color_range(tp_data, 0.0, 1.0, tp_lo, tp_hi);
                         ImPlot::PushColormap(afmhot);
                         ImPlot::PlotHeatmap("##tp", tp_data.data(),
                                             static_cast<int>(view.nsub),
@@ -685,7 +687,7 @@ int main(int argc, char** argv) {
                         // Explicit bounds: rows -> Y (subint) [-0.5, nsub-0.5],
                         // cols -> X (channel) [-0.5, nchan-0.5].
                         double ds_lo = 0.0, ds_hi = 1.0;
-                        robust_color_range(view.dyn_spectrum, 0.05, 0.95, ds_lo, ds_hi);
+                        robust_color_range(view.dyn_spectrum, 0.01, 0.995, ds_lo, ds_hi);
                         ImPlot::PushColormap(afmhot);
                         ImPlot::PlotHeatmap("##rms", view.dyn_spectrum.data(),
                                             static_cast<int>(view.nsub),
