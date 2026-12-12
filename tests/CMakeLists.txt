@@ -8,11 +8,13 @@ add_executable(phasar_unit_tests
     unit/test_log.cpp
     unit/test_psrfits.cpp
     unit/test_ops.cpp
+    unit/test_rfi.cpp
     golden/test_golden_pam.cpp
 )
 
 target_link_libraries(phasar_unit_tests
     PRIVATE
+        phasar::rfi
         phasar::ops
         phasar::io
         phasar::core
@@ -21,4 +23,4 @@ target_link_libraries(phasar_unit_tests
         Catch2::Catch2WithMain
 )
 
-catch_discover_tests(phasar_unit_tests)
+catch_discover_tests(phasar_unit_tests DISCOVERY_MODE PRE_TEST)

@@ -21,5 +21,6 @@ void register_inspect_command(CLI::App& app, const GlobalOptions& global);
 void register_edit_command(CLI::App& app, const GlobalOptions& global);
 void register_process_command(CLI::App& app, const GlobalOptions& global);
 void register_merge_split_commands(CLI::App& app, const GlobalOptions& global);
+void register_zap_command(CLI::App& app, const GlobalOptions& global);
 
 } // namespace phasar::cli
