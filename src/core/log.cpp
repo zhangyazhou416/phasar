@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <cstdlib>
 #include <mutex>
 #include <unordered_map>
@@ -21,12 +22,13 @@ namespace {
 
 spdlog::level::level_enum to_spdlog(Level lvl) noexcept {
     switch (lvl) {
-        case Level::Trace: return spdlog::level::trace;
-        case Level::Debug: return spdlog::level::debug;
-        case Level::Info:  return spdlog::level::info;
-        case Level::Warn:  return spdlog::level::warn;
-        case Level::Error: return spdlog::level::err;
-        case Level::Off:   return spdlog::level::off;
+        case Level::Trace:    return spdlog::level::trace;
+        case Level::Debug:    return spdlog::level::debug;
+        case Level::Info:     return spdlog::level::info;
+        case Level::Warn:     return spdlog::level::warn;
+        case Level::Error:    return spdlog::level::err;
+        case Level::Critical: return spdlog::level::critical;
+        case Level::Off:      return spdlog::level::off;
     }
     return spdlog::level::warn;
 }
@@ -44,11 +46,11 @@ std::string trim_copy(std::string_view sv) {
 }
 
 struct Registry {
-    std::mutex                                                      mtx;
-    bool                                                            initialized = false;
-    Config                                                          config;
-    std::vector<spdlog::sink_ptr>                                   sinks;
-    std::unordered_map<std::string, Level>                          module_levels;
+    std::mutex                                                       mtx;
+    bool                                                             initialized = false;
+    Config                                                           config;
+    std::vector<spdlog::sink_ptr>                                    sinks;
+    std::unordered_map<std::string, Level>                           module_levels;
     std::unordered_map<std::string, std::shared_ptr<spdlog::logger>> loggers;
 
     void build_sinks_locked() {
@@ -111,7 +113,7 @@ struct Registry {
         auto logger = std::make_shared<spdlog::logger>(key, sinks.begin(), sinks.end());
         logger->set_pattern(config.pattern);
         logger->set_level(to_spdlog(effective_level_locked(key)));
-        logger->flush_on(spdlog::level::err);
+        logger->flush_on(spdlog::level::critical);
         loggers.emplace(std::move(key), logger);
         return logger;
     }
@@ -132,7 +134,28 @@ std::shared_ptr<spdlog::logger> get_logger(std::string_view module) {
     return reg.get_or_create_locked(module);
 }
 
+std::string augment_location(const char* file, const char* function, int line) {
+    // "[source_file:function@line] " — same placement convention as the
+    // Uranus logging macros: the tag leads the message text so the exact
+    // call site is visible in every sink (stderr, file, JSON pipes).
+    char buffer[64];
+    std::snprintf(buffer, sizeof(buffer), "@%d] ", line);
+    return std::string("[") + file + ":" + function + buffer;
+}
+
 } // namespace detail
+
+bool should_log(std::string_view module, Level level) {
+    auto& reg = registry();
+    std::lock_guard<std::mutex> lock(reg.mtx);
+    reg.ensure_initialized_locked();
+    if (reg.config.default_level == Level::Off) {
+        // A module-specific override can still re-enable output.
+        auto it = reg.module_levels.find(std::string(module));
+        return (it != reg.module_levels.end() && it->second != Level::Off);
+    }
+    return static_cast<int>(level) >= static_cast<int>(reg.effective_level_locked(std::string(module)));
+}
 
 void init(const Config& cfg) {
     auto& reg = registry();
@@ -177,8 +200,10 @@ void configure_levels(std::string_view spec) {
             if (colon == std::string::npos) {
                 auto lvl = parse_level(trimmed);
                 if (!lvl) {
-                    throw Error(ErrorCode::InvalidArgument,
-                                "Invalid log level: '" + trimmed + "'");
+                    PHASAR_THROW(InvalidArgument,
+                                 "Invalid log level '{}' (levels: trace, debug, info, "
+                                 "warn, error, critical, off)",
+                                 trimmed);
                 }
                 set_level(*lvl);
             } else {
@@ -186,8 +211,9 @@ void configure_levels(std::string_view spec) {
                 const std::string val = trim_copy(std::string_view(trimmed).substr(colon + 1));
                 auto lvl = parse_level(val);
                 if (mod.empty() || !lvl) {
-                    throw Error(ErrorCode::InvalidArgument,
-                                "Invalid module log spec: '" + trimmed + "'");
+                    PHASAR_THROW(InvalidArgument,
+                                 "Invalid module log spec '{}' (expected 'module:level')",
+                                 trimmed);
                 }
                 set_module_level(mod, *lvl);
             }
@@ -208,23 +234,25 @@ std::optional<Level> parse_level(std::string_view text) noexcept {
             lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
         }
     }
-    if (lower == "trace")                    return Level::Trace;
-    if (lower == "debug")                    return Level::Debug;
-    if (lower == "info")                     return Level::Info;
-    if (lower == "warn" || lower == "warning") return Level::Warn;
-    if (lower == "error" || lower == "err")  return Level::Error;
-    if (lower == "off" || lower == "none")   return Level::Off;
+    if (lower == "trace")                       return Level::Trace;
+    if (lower == "debug")                       return Level::Debug;
+    if (lower == "info")                        return Level::Info;
+    if (lower == "warn" || lower == "warning")  return Level::Warn;
+    if (lower == "error" || lower == "err")     return Level::Error;
+    if (lower == "critical" || lower == "fatal") return Level::Critical;
+    if (lower == "off" || lower == "none")      return Level::Off;
     return std::nullopt;
 }
 
 std::string_view to_string(Level level) noexcept {
     switch (level) {
-        case Level::Trace: return "trace";
-        case Level::Debug: return "debug";
-        case Level::Info:  return "info";
-        case Level::Warn:  return "warn";
-        case Level::Error: return "error";
-        case Level::Off:   return "off";
+        case Level::Trace:    return "trace";
+        case Level::Debug:    return "debug";
+        case Level::Info:     return "info";
+        case Level::Warn:     return "warn";
+        case Level::Error:    return "error";
+        case Level::Critical: return "critical";
+        case Level::Off:      return "off";
     }
     return "warn";
 }

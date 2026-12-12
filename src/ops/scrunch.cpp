@@ -17,7 +17,7 @@ namespace phasar::ops {
 void fscrunch(Archive& arch, const FscrunchOptions& opt, const ExecutionContext& ctx) {
     arch.validate();
     if (!arch.has_data()) {
-        throw Error(ErrorCode::InvalidState, "Cannot fscrunch header-only Archive");
+        PHASAR_THROW(InvalidState, "Cannot fscrunch header-only Archive");
     }
 
     log::detail::ScopedTimer timer("ops", "fscrunch");
@@ -45,6 +45,8 @@ void fscrunch(Archive& arch, const FscrunchOptions& opt, const ExecutionContext&
     }
 
     const std::size_t out_nchan = (nchan + factor - 1) / factor;
+    PHASAR_LOG_DEBUG("ops", "fscrunch grouping: {} input channel(s) per output channel "
+                    "(last group may be partial)", factor);
 
     Archive out(nsub, npol, out_nchan, nbin);
     out.meta            = arch.meta;
@@ -119,7 +121,7 @@ void fscrunch(Archive& arch, const FscrunchOptions& opt, const ExecutionContext&
 void tscrunch(Archive& arch, const TscrunchOptions& opt, const ExecutionContext&) {
     arch.validate();
     if (!arch.has_data()) {
-        throw Error(ErrorCode::InvalidState, "Cannot tscrunch header-only Archive");
+        PHASAR_THROW(InvalidState, "Cannot tscrunch header-only Archive");
     }
 
     log::detail::ScopedTimer timer("ops", "tscrunch");
@@ -140,6 +142,8 @@ void tscrunch(Archive& arch, const TscrunchOptions& opt, const ExecutionContext&
     }
 
     const std::size_t out_nsub = (nsub + factor - 1) / factor;
+    PHASAR_LOG_DEBUG("ops", "tscrunch grouping: {} input subint(s) per output subint "
+                    "(last group may be partial)", factor);
 
     Archive out(out_nsub, npol, nchan, nbin);
     out.meta       = arch.meta;
@@ -284,7 +288,7 @@ void tscrunch(Archive& arch, const TscrunchOptions& opt, const ExecutionContext&
 void pscrunch(Archive& arch, bool record_history) {
     arch.validate();
     if (!arch.has_data()) {
-        throw Error(ErrorCode::InvalidState, "Cannot pscrunch header-only Archive");
+        PHASAR_THROW(InvalidState, "Cannot pscrunch header-only Archive");
     }
 
     log::detail::ScopedTimer timer("ops", "pscrunch");
@@ -303,7 +307,7 @@ void pscrunch(Archive& arch, bool record_history) {
     const bool sum_aa_bb = (arch.state.pol_state == PolState::Coherence ||
                             arch.state.pol_state == PolState::PPQQ);
     if (sum_aa_bb && npol < 2) {
-        throw Error(ErrorCode::InvalidState, "pscrunch on Coherence/PPQQ requires npol >= 2");
+        PHASAR_THROW(InvalidState, "pscrunch on Coherence/PPQQ requires npol >= 2");
     }
 
     Archive out(nsub, 1, nchan, nbin);
@@ -345,10 +349,10 @@ void pscrunch(Archive& arch, bool record_history) {
 void bscrunch(Archive& arch, std::size_t factor, bool record_history) {
     arch.validate();
     if (!arch.has_data()) {
-        throw Error(ErrorCode::InvalidState, "Cannot bscrunch header-only Archive");
+        PHASAR_THROW(InvalidState, "Cannot bscrunch header-only Archive");
     }
     if (factor == 0) {
-        throw Error(ErrorCode::InvalidArgument, "bscrunch factor must be >= 1");
+        PHASAR_THROW(InvalidArgument, "bscrunch factor must be >= 1");
     }
     if (factor == 1) {
         return;
@@ -360,8 +364,7 @@ void bscrunch(Archive& arch, std::size_t factor, bool record_history) {
     const std::size_t nbin  = arch.nbin();
 
     if (nbin % factor != 0) {
-        throw Error(ErrorCode::InvalidArgument,
-                    "bscrunch requires nbin to be divisible by factor (use bscrunch_to_nbin)");
+        PHASAR_THROW(InvalidArgument, "bscrunch requires nbin to be divisible by factor (use bscrunch_to_nbin)");
     }
 
     log::detail::ScopedTimer timer("ops", "bscrunch");
@@ -411,8 +414,7 @@ void bscrunch(Archive& arch, std::size_t factor, bool record_history) {
 void bscrunch_to_nbin(Archive& arch, std::size_t target_nbin, bool record_history) {
     arch.validate();
     if (target_nbin == 0 || target_nbin > arch.nbin()) {
-        throw Error(ErrorCode::InvalidArgument,
-                    "bscrunch_to_nbin requires 0 < target_nbin <= arch.nbin()");
+        PHASAR_THROW(InvalidArgument, "bscrunch_to_nbin requires 0 < target_nbin <= arch.nbin()");
     }
     if (target_nbin == arch.nbin()) {
         return;

@@ -9,6 +9,8 @@
 
 #include "phasar/core/error.hpp"
 
+#include "internal/log_macros.hpp"
+
 namespace phasar {
 
 namespace {
@@ -68,8 +70,7 @@ double parse_number(const std::string& text, const std::string& context) {
     try {
         return std::stod(text);
     } catch (const std::exception&) {
-        throw Error(ErrorCode::InvalidArgument,
-                    "ChebyModelSet: cannot parse number '" + text + "' in " + context);
+        PHASAR_THROW(InvalidArgument, "ChebyModelSet: cannot parse number '{}' in {}", text, context);
     }
 }
 
@@ -88,23 +89,20 @@ std::vector<std::string> split_whitespace(const std::string& text) {
 Chebyshev2DPredictor::Chebyshev2DPredictor(std::vector<ChebyshevSegment> segments)
     : segments_(std::move(segments)) {
     if (segments_.empty()) {
-        throw Error(ErrorCode::InvalidArgument,
-                    "Chebyshev2DPredictor requires at least one ChebyModel segment");
+        PHASAR_THROW(InvalidArgument, "Chebyshev2DPredictor requires at least one ChebyModel segment");
     }
     for (const ChebyshevSegment& segment : segments_) {
         if (segment.ncoeff_time == 0 || segment.ncoeff_freq == 0) {
-            throw Error(ErrorCode::InvalidArgument,
-                        "ChebyModelSet segment has zero NCOEFF_TIME or NCOEFF_FREQ");
+            PHASAR_THROW(InvalidArgument, "ChebyModelSet segment has zero NCOEFF_TIME or NCOEFF_FREQ");
         }
         if (segment.mjd_end <= segment.mjd_start) {
-            throw Error(ErrorCode::InvalidArgument,
-                        "ChebyModelSet segment has empty (or reversed) TIME_RANGE");
+            PHASAR_THROW(InvalidArgument, "ChebyModelSet segment has empty (or reversed) TIME_RANGE");
         }
         const std::size_t expected = segment.ncoeff_time * segment.ncoeff_freq;
         if (segment.coeffs.size() != expected) {
-            throw Error(ErrorCode::InvalidArgument,
-                        "ChebyModelSet segment expects " + std::to_string(expected) +
-                            " coefficients but found " + std::to_string(segment.coeffs.size()));
+            PHASAR_THROW(InvalidArgument,
+                         "ChebyModelSet segment expects {} coefficients but found {}",
+                         expected, segment.coeffs.size());
         }
     }
 }
@@ -134,8 +132,7 @@ Chebyshev2DPredictor Chebyshev2DPredictor::from_text(std::string_view t2predict_
             current.coeffs.assign(current.ncoeff_time * current.ncoeff_freq, 0.0);
         }
         if (completed_rows >= current.ncoeff_time) {
-            throw Error(ErrorCode::InvalidArgument,
-                        "ChebyModelSet: more COEFFS rows than NCOEFF_TIME");
+            PHASAR_THROW(InvalidArgument, "ChebyModelSet: more COEFFS rows than NCOEFF_TIME");
         }
         const std::size_t itime = completed_rows;
         for (std::size_t ifreq = 0; ifreq < current.ncoeff_freq; ++ifreq) {
@@ -171,8 +168,7 @@ Chebyshev2DPredictor Chebyshev2DPredictor::from_text(std::string_view t2predict_
                 completed_rows = 0;
             } else if (action_lowered == "end") {
                 if (!inside_model) {
-                    throw Error(ErrorCode::InvalidArgument,
-                                "ChebyModelSet: 'ChebyModel END' without a matching BEGIN");
+                    PHASAR_THROW(InvalidArgument, "ChebyModelSet: 'ChebyModel END' without a matching BEGIN");
                 }
                 segments.push_back(std::move(current));
                 current        = ChebyshevSegment{};
@@ -215,8 +211,7 @@ Chebyshev2DPredictor Chebyshev2DPredictor::from_text(std::string_view t2predict_
             current.ncoeff_freq = static_cast<std::size_t>(std::stoul(tokens[1]));
         } else if (keyword == "coeffs") {
             if (current.ncoeff_time == 0 || current.ncoeff_freq == 0) {
-                throw Error(ErrorCode::InvalidArgument,
-                            "ChebyModelSet: COEFFS encountered before NCOEFF_TIME/NCOEFF_FREQ");
+                PHASAR_THROW(InvalidArgument, "ChebyModelSet: COEFFS encountered before NCOEFF_TIME/NCOEFF_FREQ");
             }
             current_row_values.clear();
             for (std::size_t t = 1; t < tokens.size(); ++t) {
@@ -228,8 +223,7 @@ Chebyshev2DPredictor Chebyshev2DPredictor::from_text(std::string_view t2predict_
     }
 
     if (inside_model) {
-        throw Error(ErrorCode::InvalidArgument,
-                    "ChebyModelSet: text ended inside a ChebyModel block");
+        PHASAR_THROW(InvalidArgument, "ChebyModelSet: text ended inside a ChebyModel block");
     }
 
     return Chebyshev2DPredictor(std::move(segments));
@@ -253,14 +247,20 @@ const ChebyshevSegment& Chebyshev2DPredictor::select_segment(double mjd_day) con
         }
     }
 
-    return (containing != nullptr) ? *containing : *nearest;
+    if (containing != nullptr) {
+        return *containing;
+    }
+    PHASAR_LOG_DEBUG("timing",
+                     "Epoch MJD {:.6f} lies outside every ChebyModel segment; using nearest "
+                     "segment [{:.6f}, {:.6f})",
+                     mjd_day, nearest->mjd_start, nearest->mjd_end);
+    return *nearest;
 }
 
 Phase Chebyshev2DPredictor::phase(const MJD& epoch, double freq_mhz) const {
     const ChebyshevSegment& segment = select_segment(epoch.to_double_days());
     if (freq_mhz <= 0.0) {
-        throw Error(ErrorCode::InvalidArgument,
-                    "Chebyshev2DPredictor requires a positive observing frequency");
+        PHASAR_THROW(InvalidArgument, "Chebyshev2DPredictor requires a positive observing frequency");
     }
 
     // Map (mjd, freq_mhz) into the segment's normalized [-1, 1] coordinates.

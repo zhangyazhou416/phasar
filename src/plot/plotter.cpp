@@ -349,8 +349,7 @@ std::string resolve_device(const PlotOptions& opt) {
         if (ext == ".tex")                  return opt.output_path + "/LATEX";
         if (ext == ".ppm")                  return opt.output_path + "/PPM";
         if (ext == ".gif")                  return opt.output_path + "/GIF";
-        throw Error(ErrorCode::UnsupportedFormat,
-                    "Unsupported plot output extension '" + ext +
+        PHASAR_THROW(UnsupportedFormat, "Unsupported plot output extension '{}", ext +
                         "' (supported: .pdf, .png, .ps, .eps, .tex, .ppm, .gif, or pass --device)");
     }
     return "/SDL";
@@ -359,7 +358,7 @@ std::string resolve_device(const PlotOptions& opt) {
 void render_archive(const Archive& arch, const PlotOptions& opt) {
     arch.validate();
     if (!arch.has_data() || arch.empty()) {
-        throw Error(ErrorCode::InvalidState, "Cannot plot empty or header-only Archive");
+        PHASAR_THROW(InvalidState, "Cannot plot empty or header-only Archive");
     }
 
     log::detail::ScopedTimer timer("plot", "render_archive");

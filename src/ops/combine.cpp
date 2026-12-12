@@ -11,7 +11,7 @@ namespace phasar::ops {
 
 Archive merge_time(const std::vector<const Archive*>& archives, bool sort_by_epoch) {
     if (archives.empty()) {
-        throw Error(ErrorCode::InvalidArgument, "merge_time requires at least one archive");
+        PHASAR_THROW(InvalidArgument, "merge_time requires at least one archive");
     }
 
     const Archive& first = *archives[0];
@@ -23,15 +23,14 @@ Archive merge_time(const std::vector<const Archive*>& archives, bool sort_by_epo
     std::vector<const Archive*> ordered = archives;
     for (const Archive* a : ordered) {
         if (a == nullptr) {
-            throw Error(ErrorCode::InvalidArgument, "merge_time encountered null archive pointer");
+            PHASAR_THROW(InvalidArgument, "merge_time encountered null archive pointer");
         }
         a->validate();
         if (!a->has_data()) {
-            throw Error(ErrorCode::InvalidState, "merge_time requires full data archives");
+            PHASAR_THROW(InvalidState, "merge_time requires full data archives");
         }
         if (a->npol() != npol || a->nchan() != nchan || a->nbin() != nbin) {
-            throw Error(ErrorCode::InvalidArgument,
-                        "merge_time shape mismatch: npol/nchan/nbin must match across inputs");
+            PHASAR_THROW(InvalidArgument, "merge_time shape mismatch: npol/nchan/nbin must match across inputs");
         }
     }
 
@@ -107,7 +106,7 @@ Archive merge_time(const std::vector<const Archive*>& archives, bool sort_by_epo
 
 Archive merge_freq(const std::vector<const Archive*>& archives) {
     if (archives.empty()) {
-        throw Error(ErrorCode::InvalidArgument, "merge_freq requires at least one archive");
+        PHASAR_THROW(InvalidArgument, "merge_freq requires at least one archive");
     }
 
     const Archive& first = *archives[0];
@@ -120,15 +119,14 @@ Archive merge_freq(const std::vector<const Archive*>& archives) {
     double      total_bw    = 0.0;
     for (const Archive* a : archives) {
         if (a == nullptr) {
-            throw Error(ErrorCode::InvalidArgument, "merge_freq encountered null archive pointer");
+            PHASAR_THROW(InvalidArgument, "merge_freq encountered null archive pointer");
         }
         a->validate();
         if (!a->has_data()) {
-            throw Error(ErrorCode::InvalidState, "merge_freq requires full data archives");
+            PHASAR_THROW(InvalidState, "merge_freq requires full data archives");
         }
         if (a->nsub() != nsub || a->npol() != npol || a->nbin() != nbin) {
-            throw Error(ErrorCode::InvalidArgument,
-                        "merge_freq shape mismatch: nsub/npol/nbin must match across inputs");
+            PHASAR_THROW(InvalidArgument, "merge_freq shape mismatch: nsub/npol/nbin must match across inputs");
         }
         total_nchan += a->nchan();
         total_bw    += a->meta.bandwidth_mhz;
@@ -170,10 +168,10 @@ Archive merge_freq(const std::vector<const Archive*>& archives) {
 std::vector<Archive> split_time(const Archive& arch, std::size_t subints_per_chunk) {
     arch.validate();
     if (!arch.has_data()) {
-        throw Error(ErrorCode::InvalidState, "split_time requires full data archive");
+        PHASAR_THROW(InvalidState, "split_time requires full data archive");
     }
     if (subints_per_chunk == 0) {
-        throw Error(ErrorCode::InvalidArgument, "subints_per_chunk must be >= 1");
+        PHASAR_THROW(InvalidArgument, "subints_per_chunk must be >= 1");
     }
 
     const std::size_t nsub            = arch.nsub();
@@ -235,10 +233,10 @@ std::vector<Archive> split_time(const Archive& arch, std::size_t subints_per_chu
 std::vector<Archive> split_freq(const Archive& arch, std::size_t chans_per_chunk) {
     arch.validate();
     if (!arch.has_data()) {
-        throw Error(ErrorCode::InvalidState, "split_freq requires full data archive");
+        PHASAR_THROW(InvalidState, "split_freq requires full data archive");
     }
     if (chans_per_chunk == 0) {
-        throw Error(ErrorCode::InvalidArgument, "chans_per_chunk must be >= 1");
+        PHASAR_THROW(InvalidArgument, "chans_per_chunk must be >= 1");
     }
 
     const std::size_t nsub  = arch.nsub();

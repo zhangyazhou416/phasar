@@ -60,10 +60,10 @@ double median_of(std::vector<double>& vals) {
 TimeFrequencyMask detect_median(const Archive& arch, const MedianZapOptions& opt) {
     arch.validate();
     if (!arch.has_data()) {
-        throw Error(ErrorCode::InvalidState, "detect_median requires full data archive");
+        PHASAR_THROW(InvalidState, "detect_median requires full data archive");
     }
     if (opt.threshold <= 0.0) {
-        throw Error(ErrorCode::InvalidArgument, "MedianZapOptions::threshold must be > 0");
+        PHASAR_THROW(InvalidArgument, "MedianZapOptions::threshold must be > 0");
     }
 
     TimeFrequencyMask mask = TimeFrequencyMask::from_archive(arch);
@@ -136,10 +136,10 @@ TimeFrequencyMask detect_median(const Archive& arch, const MedianZapOptions& opt
 TimeFrequencyMask detect_iqr(const Archive& arch, const IqrZapOptions& opt) {
     arch.validate();
     if (!arch.has_data()) {
-        throw Error(ErrorCode::InvalidState, "detect_iqr requires full data archive");
+        PHASAR_THROW(InvalidState, "detect_iqr requires full data archive");
     }
     if (opt.threshold <= 0.0) {
-        throw Error(ErrorCode::InvalidArgument, "IqrZapOptions::threshold must be > 0");
+        PHASAR_THROW(InvalidArgument, "IqrZapOptions::threshold must be > 0");
     }
 
     TimeFrequencyMask mask = TimeFrequencyMask::from_archive(arch);

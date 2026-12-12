@@ -30,7 +30,7 @@ void Archive::resize(std::size_t nsub, std::size_t npol, std::size_t nchan, std:
     // Check multiplication overflow before allocating.
     const auto safe_mul = [](std::size_t a, std::size_t b) -> std::size_t {
         if (a != 0 && b > std::numeric_limits<std::size_t>::max() / a) {
-            throw Error(ErrorCode::InvalidArgument, "Archive dimension product overflows size_t");
+            PHASAR_THROW(InvalidArgument, "Archive dimension product overflows size_t");
         }
         return a * b;
     };
@@ -60,7 +60,7 @@ void Archive::resize(std::size_t nsub, std::size_t npol, std::size_t nchan, std:
 void Archive::resize_header_only(std::size_t nsub, std::size_t npol,
                                  std::size_t nchan, std::size_t nbin) {
     if (nsub != 0 && nchan > std::numeric_limits<std::size_t>::max() / nsub) {
-        throw Error(ErrorCode::InvalidArgument, "Archive nsub * nchan overflows size_t");
+        PHASAR_THROW(InvalidArgument, "Archive nsub * nchan overflows size_t");
     }
     const std::size_t nsub_nchan = nsub * nchan;
 
@@ -116,25 +116,25 @@ void Archive::record_history(std::string command, std::string params_json) {
 void Archive::validate() const {
     const std::size_t expected_samples = nsub_ * npol_ * nchan_ * nbin_;
     if (data_.size() != expected_samples) {
-        throw Error(ErrorCode::InvalidState, "Archive data buffer size does not match shape");
+        PHASAR_THROW(InvalidState, "Archive data buffer size does not match shape");
     }
     if (weights.size() != nsub_ * nchan_) {
-        throw Error(ErrorCode::InvalidState, "Archive weights size does not match nsub * nchan");
+        PHASAR_THROW(InvalidState, "Archive weights size does not match nsub * nchan");
     }
     if (freqs_mhz.size() != nsub_ * nchan_) {
-        throw Error(ErrorCode::InvalidState, "Archive freqs_mhz size does not match nsub * nchan");
+        PHASAR_THROW(InvalidState, "Archive freqs_mhz size does not match nsub * nchan");
     }
     if (epochs.size() != nsub_) {
-        throw Error(ErrorCode::InvalidState, "Archive epochs size does not match nsub");
+        PHASAR_THROW(InvalidState, "Archive epochs size does not match nsub");
     }
     if (durations_sec.size() != nsub_) {
-        throw Error(ErrorCode::InvalidState, "Archive durations_sec size does not match nsub");
+        PHASAR_THROW(InvalidState, "Archive durations_sec size does not match nsub");
     }
     if (folding_periods.size() != nsub_) {
-        throw Error(ErrorCode::InvalidState, "Archive folding_periods size does not match nsub");
+        PHASAR_THROW(InvalidState, "Archive folding_periods size does not match nsub");
     }
     if (meta.pointing.has_value() && meta.pointing->size() != nsub_) {
-        throw Error(ErrorCode::InvalidState, "Archive pointing table size does not match nsub");
+        PHASAR_THROW(InvalidState, "Archive pointing table size does not match nsub");
     }
 }
 

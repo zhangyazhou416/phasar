@@ -25,10 +25,10 @@ void rotate_phase(Archive& arch, double phase_turns, const ExecutionContext& ctx
                   bool record_history) {
     arch.validate();
     if (!arch.has_data()) {
-        throw Error(ErrorCode::InvalidState, "Cannot rotate header-only Archive");
+        PHASAR_THROW(InvalidState, "Cannot rotate header-only Archive");
     }
     if (!std::isfinite(phase_turns)) {
-        throw Error(ErrorCode::InvalidArgument, "rotate_phase requires finite phase_turns");
+        PHASAR_THROW(InvalidArgument, "rotate_phase requires finite phase_turns");
     }
 
     log::detail::ScopedTimer timer("ops", "rotate_phase");

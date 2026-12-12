@@ -16,7 +16,7 @@ namespace phasar::ops {
 void dedisperse(Archive& arch, const DedisperseOptions& opt, const ExecutionContext& ctx) {
     arch.validate();
     if (!arch.has_data()) {
-        throw Error(ErrorCode::InvalidState, "Cannot dedisperse header-only Archive");
+        PHASAR_THROW(InvalidState, "Cannot dedisperse header-only Archive");
     }
 
     log::detail::ScopedTimer timer("ops", "dedisperse");
@@ -28,8 +28,7 @@ void dedisperse(Archive& arch, const DedisperseOptions& opt, const ExecutionCont
                                       ? arch.meta.centre_freq_mhz
                                       : arch.weighted_centre_freq_mhz());
     if (target_ref <= 0.0) {
-        throw Error(ErrorCode::InvalidState,
-                    "dedisperse requires a positive reference frequency (MHz)");
+        PHASAR_THROW(InvalidState, "dedisperse requires a positive reference frequency (MHz)");
     }
 
     const double prev_dm  = arch.state.dedispersed ? arch.state.applied_dm : 0.0;
@@ -103,6 +102,12 @@ void dedisperse(Archive& arch, const DedisperseOptions& opt, const ExecutionCont
     arch.state.dedispersed        = true;
     arch.state.applied_dm         = target_dm;
     arch.state.applied_dm_ref_mhz = target_ref;
+
+    PHASAR_LOG_DEBUG("ops",
+                     "dedisperse state: applied_dm {} -> {}, ref {} -> {} MHz "
+                     "(previous applied: dm={}, ref={} MHz)",
+                     (arch.state.dedispersed ? prev_dm : 0.0), target_dm,
+                     prev_ref, target_ref, prev_dm, prev_ref);
 
     if (opt.record_history) {
         std::ostringstream oss;

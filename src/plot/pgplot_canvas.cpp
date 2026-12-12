@@ -65,8 +65,7 @@ PgplotCanvas::PgplotCanvas(const std::string& device, float width_inches, float 
     : lock_(pgplot_global_mutex()), dark_theme_(dark_theme) {
     dev_id_ = cpgopen(device.c_str());
     if (dev_id_ <= 0) {
-        throw Error(ErrorCode::IoError,
-                    "Failed to open PGPLOT device: '" + device + "'");
+        PHASAR_THROW(IoError, "Failed to open PGPLOT device: '{}'", device);
     }
 
     cpgask(0);

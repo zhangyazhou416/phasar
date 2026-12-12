@@ -20,12 +20,11 @@ void run_pipeline_json(Archive& arch, std::string_view json_text, const Executio
     try {
         doc = nlohmann::json::parse(json_text);
     } catch (const nlohmann::json::parse_error& e) {
-        throw Error(ErrorCode::InvalidArgument,
-                    std::string("Failed to parse pipeline JSON: ") + e.what());
+        PHASAR_THROW(InvalidArgument, "Failed to parse pipeline JSON: {}", e.what());
     }
 
     if (!doc.contains("steps") || !doc["steps"].is_array()) {
-        throw Error(ErrorCode::InvalidArgument, "Pipeline JSON must contain a 'steps' array");
+        PHASAR_THROW(InvalidArgument, "Pipeline JSON must contain a 'steps' array");
     }
 
     const auto& steps = doc["steps"];
@@ -34,8 +33,7 @@ void run_pipeline_json(Archive& arch, std::string_view json_text, const Executio
     for (std::size_t i = 0; i < steps.size(); ++i) {
         const auto& step = steps[i];
         if (!step.is_object() || !step.contains("op") || !step["op"].is_string()) {
-            throw Error(ErrorCode::InvalidArgument,
-                        "Pipeline step " + std::to_string(i) + " missing string field 'op'");
+            PHASAR_THROW(InvalidArgument, "Pipeline step {} missing string field 'op'", std::to_string(i));
         }
         const std::string op = step["op"].get<std::string>();
 
@@ -46,7 +44,7 @@ void run_pipeline_json(Archive& arch, std::string_view json_text, const Executio
             dedisperse(arch, opt, ctx);
         } else if (op == "rotate") {
             if (!step.contains("phase_turns")) {
-                throw Error(ErrorCode::InvalidArgument, "rotate step requires 'phase_turns'");
+                PHASAR_THROW(InvalidArgument, "rotate step requires 'phase_turns'");
             }
             rotate_phase(arch, step["phase_turns"].get<double>(), ctx);
         } else if (op == "fscrunch") {
@@ -66,15 +64,14 @@ void run_pipeline_json(Archive& arch, std::string_view json_text, const Executio
             } else if (step.contains("factor")) {
                 bscrunch(arch, step["factor"].get<std::size_t>());
             } else {
-                throw Error(ErrorCode::InvalidArgument,
-                            "bscrunch step requires 'factor' or 'target_nbin'");
+                PHASAR_THROW(InvalidArgument, "bscrunch step requires 'factor' or 'target_nbin'");
             }
         } else if (op == "remove_baseline") {
             BaselineOptions opt;
             if (step.contains("duty_cycle")) opt.duty_cycle = step["duty_cycle"].get<double>();
             remove_baseline(arch, opt, ctx);
         } else {
-            throw Error(ErrorCode::InvalidArgument, "Unknown pipeline operator: '" + op + "'");
+            PHASAR_THROW(InvalidArgument, "Unknown pipeline operator: '{}'", op);
         }
     }
 }
@@ -83,8 +80,7 @@ void run_pipeline_file(Archive& arch, const std::filesystem::path& recipe_path,
                        const ExecutionContext& ctx) {
     std::ifstream ifs(recipe_path);
     if (!ifs.is_open()) {
-        throw Error(ErrorCode::FileNotFound,
-                    "Cannot open pipeline recipe file: " + recipe_path.string());
+        PHASAR_THROW(FileNotFound, "Cannot open pipeline recipe file: {}", recipe_path.string());
     }
     std::ostringstream oss;
     oss << ifs.rdbuf();

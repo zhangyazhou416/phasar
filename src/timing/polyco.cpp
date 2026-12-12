@@ -4,6 +4,8 @@
 
 #include "phasar/core/error.hpp"
 
+#include "internal/log_macros.hpp"
+
 namespace phasar {
 
 namespace {
@@ -20,17 +22,14 @@ MJD reference_epoch_from_row(const PolycoRow& row) {
 
 PolycoPredictor::PolycoPredictor(std::vector<PolycoRow> rows) : rows_(std::move(rows)) {
     if (rows_.empty()) {
-        throw Error(ErrorCode::InvalidArgument,
-                    "PolycoPredictor requires at least one polyco row");
+        PHASAR_THROW(InvalidArgument, "PolycoPredictor requires at least one polyco row");
     }
     for (const PolycoRow& row : rows_) {
         if (row.ncoef <= 0 || row.ncoef > static_cast<int16_t>(row.coeff.size())) {
-            throw Error(ErrorCode::InvalidArgument,
-                        "PolycoPredictor row has invalid ncoef=" + std::to_string(row.ncoef));
+            PHASAR_THROW(InvalidArgument, "PolycoPredictor row has invalid ncoef={}", std::to_string(row.ncoef));
         }
         if (row.ref_f0 <= 0.0) {
-            throw Error(ErrorCode::InvalidArgument,
-                        "PolycoPredictor row has non-positive REF_F0=" + std::to_string(row.ref_f0));
+            PHASAR_THROW(InvalidArgument, "PolycoPredictor row has non-positive REF_F0={}", std::to_string(row.ref_f0));
         }
     }
 }
@@ -58,6 +57,10 @@ const PolycoRow& PolycoPredictor::select_row(const MJD& epoch) const {
         }
     }
 
+    PHASAR_LOG_DEBUG("timing",
+                     "Epoch {} lies outside every polyco window; using nearest row "
+                     "(ref_mjd={:.6f}, nspan={} min)",
+                     epoch.to_string(6), best_row->ref_mjd, best_row->nspan);
     return *best_row;
 }
 

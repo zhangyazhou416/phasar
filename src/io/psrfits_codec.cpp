@@ -283,8 +283,7 @@ void read_subint_hdu(fitsfile* fptr, Archive& arch, const ReadOptions& opt) {
     // Apply optional subintegration slice
     const std::size_t row_begin = opt.subint_begin.value_or(0);
     if (row_begin > nsub_total) {
-        throw Error(ErrorCode::OutOfRange,
-                    "subint_begin exceeds available SUBINT rows");
+        PHASAR_THROW(OutOfRange, "subint_begin exceeds available SUBINT rows");
     }
     const std::size_t max_count = nsub_total - row_begin;
     const std::size_t nsub =
@@ -722,7 +721,7 @@ PsrfitsCodec& PsrfitsCodec::operator=(PsrfitsCodec&&) noexcept = default;
 
 void PsrfitsCodec::register_hdu_handler(std::unique_ptr<FitsHduHandler> handler) {
     if (!handler) {
-        throw Error(ErrorCode::InvalidArgument, "Cannot register null FitsHduHandler");
+        PHASAR_THROW(InvalidArgument, "Cannot register null FitsHduHandler");
     }
     const std::string key = to_upper_copy(handler->extname());
     for (auto& existing : handlers_) {
@@ -804,7 +803,7 @@ Archive PsrfitsCodec::read(const std::filesystem::path& path, const ReadOptions&
         }
     }
     if (subint_hdu == 0) {
-        throw Error(ErrorCode::FitsError, "PSRFITS file missing SUBINT HDU: " + path.string());
+        PHASAR_THROW(FitsError, "PSRFITS file missing SUBINT HDU: {}", path.string());
     }
 
     // Pass 2: Dispatch registered HDU handlers and optionally preserve unknown HDUs
@@ -858,8 +857,7 @@ void PsrfitsCodec::write(const Archive& arch, const std::filesystem::path& path,
     arch.validate();
 
     if (!opt.overwrite && std::filesystem::exists(path)) {
-        throw Error(ErrorCode::IoError,
-                    "Output file already exists (pass overwrite=true): " + path.string());
+        PHASAR_THROW(IoError, "Output file already exists (pass overwrite=true): {}", path.string());
     }
 
     auto file = detail::FitsFile::create(path.string(), opt.overwrite);

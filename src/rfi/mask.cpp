@@ -82,7 +82,7 @@ void TimeFrequencyMask::flag_edge_fraction(double fraction) noexcept {
 
 void TimeFrequencyMask::merge_or(const TimeFrequencyMask& other) {
     if (other.nsub_ != nsub_ || other.nchan_ != nchan_) {
-        throw Error(ErrorCode::InvalidArgument, "TimeFrequencyMask dimension mismatch in merge_or");
+        PHASAR_THROW(InvalidArgument, "TimeFrequencyMask dimension mismatch in merge_or");
     }
     for (std::size_t i = 0; i < flags_.size(); ++i) {
         flags_[i] |= other.flags_[i];
@@ -107,8 +107,7 @@ std::size_t TimeFrequencyMask::apply(Archive& arch, bool record_history,
                                      const std::string& method_label) const {
     arch.validate();
     if (arch.nsub() != nsub_ || arch.nchan() != nchan_) {
-        throw Error(ErrorCode::InvalidArgument,
-                    "TimeFrequencyMask shape does not match Archive (nsub, nchan)");
+        PHASAR_THROW(InvalidArgument, "TimeFrequencyMask shape does not match Archive (nsub, nchan)");
     }
 
     std::size_t newly_flagged = 0;

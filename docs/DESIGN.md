@@ -323,32 +323,34 @@ private:
 | `cli` | L4 | 命令行解析、批处理管线步骤进度与总耗时 |
 
 ### 5.2 日志格式与输出流铁律
-- **所有日志严格输出至 `stderr`**（`stderr_color_sink_mt`），**绝不写 `stdout`**——确保 `phasar inspect --json obs.ar | jq`、`phasar toa ... > obs.tim` 等管道命令 100% 干净。
-- 默认清晰格式（终端自动彩色，重定向自动去色）：
+- **所有日志严格输出至 `stderr`**（`stderr_color_sink_mt`），**绝不写 `stdout`**——确保 `psrinspect --json obs.fits | jq`、`psrtoa ... > obs.tim` 等管道命令 100% 干净。
+- 默认格式（**级别与模块按自然宽度输出，不定长填充**；终端自动彩色，重定向自动去色），每行携带 **`[源文件:函数@行]` 位置标签**（对齐 Uranus 日志规范），任何级别都能直接定位到调用点：
   ```text
-  [2026-12-12 14:05:21.318] [info ] [io.psrfits] Loaded obs.ar: shape=(64, 4, 1024, 1024) freq=1250.0MHz bw=-500.0MHz (42.3 ms)
-  [2026-12-12 14:05:21.335] [info ] [ops       ] dedisperse: dm=26.764 ref=1250.0MHz threads=8 (16.8 ms)
-  [2026-12-12 14:05:21.336] [warn ] [rfi       ] 18/1024 channels (1.76%) flagged by IQR (threshold=3.0)
+  [2026-12-12 14:05:21.318] [info] [io.psrfits] [psrfits_codec.cpp:read@844] Loaded obs.ar: shape=(64, 4, 1024, 1024) freq=1250.0MHz bw=-500.0MHz (42.3 ms)
+  [2026-12-12 14:05:21.335] [info] [ops] [dispersion.cpp:dedisperse@118] dedisperse: dm=26.764 ref=1250.0MHz backend=pocketfft (16.8 ms)
+  [2026-12-12 14:05:21.336] [warn] [rfi] [median_iqr.cpp:detect_iqr@137] 18/1024 cells flagged by IQR (threshold=3.0)
+  [2026-12-12 14:05:21.340] [error] [error] [codec.cpp:find_reader@44] No registered codec can read file: obs.bad
   ```
-- **统一日志分级契约**：
+- **统一"记一次、抛一次"失败原语 `PHASAR_THROW(code, fmt, ...)`**：以 error 级别记录带位置标签的同一条消息后抛出携带相同消息的 `phasar::Error`——全库 98 处失败点一律走该宏；CLI 顶层捕获 `phasar::Error` 后**不再重复记录**，直接以非零码退出。可恢复场景用 `PHASAR_LOG_WARN`，不抛异常。
+- **统一日志分级契约**（`trace / debug / info / warn / error / critical / off`，CLI 用 `--log-level` 或 `-q/-v/-vv` 控制，支持按模块覆盖如 `io.psrfits:debug,ops:warn`）：
   - `off`：静默（脚本/压测）
-  - `error`：操作失败终止；**约定：底层函数只抛 `phasar::Error`，由 CLI/顶层入口统一记一条 `error` 日志**，杜绝同一错误在每层重复打印 5 次堆栈
-  - `warn`：可恢复异常（缺少可选关键字、跳过零权重通道、负带宽自动适配、未知 HDU 透传）
+  - `error`：操作失败终止（由 `PHASAR_THROW` 在抛点自动记录，带位置）
+  - `warn`：可恢复异常（缺少可选关键字、跳过零权重通道、负带宽自动适配、未知 HDU 透传、预测器窗口外取最近段）
   - `info`（CLI 默认）：每个文件 I/O 与算子的**单行摘要 + 关键参数 + 耗时**
-  - `debug`（`-v`）：每个 FITS HDU/列解析细节、差分延迟范围、FFT 后端与线程数
-  - `trace`（`-vv`）：逐子积分/逐通道细粒度追踪；**Release 构建通过编译期宏彻底裁剪，热点循环零分支、零开销**
+  - `debug`（`-v`）：每个 FITS HDU/列解析细节、预测器选择与段选择、FDM 拟合质量（shift/scale/chisq）、分组布局、编解码器选择
+  - `trace`（`-vv`）：逐子积分/逐通道细粒度追踪；`should_log()` 先于格式化执行，禁用语句近零开销
 
 ### 5.3 库与 CLI 配置方式
 ```cpp
 namespace phasar::log {
 
-enum class Level { Trace, Debug, Info, Warn, Error, Off };
+enum class Level { Trace, Debug, Info, Warn, Error, Critical, Off };
 
 struct Config {
     Level       default_level = Level::Warn; // 库默认安静，不打扰宿主；CLI 初始化为 Info
     bool        color         = true;
     std::string log_file;                    // 非空时额外写 rotating file sink
-    std::string pattern       = "[%Y-%m-%d %H:%M:%S.%e] [%^%-5l%$] [%-10n] %v";
+    std::string pattern       = "[%Y-%m-%d %H:%M:%S.%e] [%^%l%$] [%n] %v";
 };
 
 void init(const Config& cfg = {});           // 幂等、线程安全

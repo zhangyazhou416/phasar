@@ -5,6 +5,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "internal/log_macros.hpp"
 #include "phasar/core/error.hpp"
 #include "phasar/core/log.hpp"
 
@@ -18,8 +19,26 @@ TEST_CASE("Log level parsing handles aliases and case-insensitivity", "[core][lo
     REQUIRE(phasar::log::parse_level("Info") == Level::Info);
     REQUIRE(phasar::log::parse_level("warning") == Level::Warn);
     REQUIRE(phasar::log::parse_level("err") == Level::Error);
+    REQUIRE(phasar::log::parse_level("critical") == Level::Critical);
+    REQUIRE(phasar::log::parse_level("FATAL") == Level::Critical);
     REQUIRE(phasar::log::parse_level("off") == Level::Off);
     REQUIRE(!phasar::log::parse_level("bogus").has_value());
+}
+
+TEST_CASE("PHASAR_THROW logs at error level and throws a located phasar::Error",
+          "[core][log][error]") {
+    try {
+        PHASAR_THROW(InvalidArgument, "synthetic failure value={}", 42);
+        FAIL("PHASAR_THROW must throw");
+    } catch (const phasar::Error& e) {
+        REQUIRE(e.code() == phasar::ErrorCode::InvalidArgument);
+        const std::string message = e.what();
+        // Message carries the source location tag (uranus-style augmentation).
+        REQUIRE(message.find("test_log.cpp") != std::string::npos);
+        REQUIRE(message.find("synthetic failure value=42") != std::string::npos);
+        REQUIRE(message.find("[test_log.cpp:") != std::string::npos);
+        REQUIRE(message.find("@") != std::string::npos);
+    }
 }
 
 TEST_CASE("Per-module log filtering and file sink work cleanly", "[core][log]") {

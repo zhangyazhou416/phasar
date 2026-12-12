@@ -13,6 +13,7 @@
 
 #include <fitsio.h>
 
+#include "internal/log_macros.hpp"
 #include "phasar/core/error.hpp"
 #include "phasar/io/fits_hdu_handler.hpp"
 
@@ -43,7 +44,7 @@ inline std::string fits_error_message(int status, std::string_view context) {
 
 inline void check_fits(int status, std::string_view context) {
     if (status != 0) {
-        throw Error(ErrorCode::FitsError, fits_error_message(status, context));
+        PHASAR_THROW(FitsError, fits_error_message(status, context));
     }
 }
 
@@ -217,7 +218,7 @@ inline int find_col_optional(fitsfile* fptr, const char* name) {
 inline int find_col_required(fitsfile* fptr, const char* name) {
     int col = find_col_optional(fptr, name);
     if (col <= 0) {
-        throw Error(ErrorCode::FitsError, std::string("Required FITS column missing: ") + name);
+        PHASAR_THROW(FitsError, "Required FITS column missing: {}", name);
     }
     return col;
 }

@@ -26,6 +26,15 @@ target_link_libraries(phasar_unit_tests
         Catch2::Catch2WithMain
 )
 
+# Tests exercise the internal PHASAR_LOG_* / PHASAR_THROW macros, which live
+# in the source tree only (not installed) — grant the include path and the
+# vendored spdlog headers they pull in.
+target_include_directories(phasar_unit_tests
+    PRIVATE
+        ${CMAKE_SOURCE_DIR}/src
+)
+target_link_libraries(phasar_unit_tests PRIVATE $<BUILD_INTERFACE:phasar_internal_logging>)
+
 if(PHASAR_WITH_PGPLOT)
     target_sources(phasar_unit_tests PRIVATE unit/test_plot.cpp)
     target_link_libraries(phasar_unit_tests PRIVATE phasar::plot)

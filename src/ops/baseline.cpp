@@ -16,7 +16,7 @@ BaselineEstimate find_baseline(const float* profile, std::size_t nbin, double du
         return est;
     }
     if (duty_cycle <= 0.0 || duty_cycle > 1.0) {
-        throw Error(ErrorCode::InvalidArgument, "duty_cycle must be in (0, 1]");
+        PHASAR_THROW(InvalidArgument, "duty_cycle must be in (0, 1]");
     }
 
     const std::size_t width =
@@ -104,7 +104,7 @@ ProfileStats compute_profile_stats(const float* profile, std::size_t nbin, doubl
 void remove_baseline(Archive& arch, const BaselineOptions& opt, const ExecutionContext&) {
     arch.validate();
     if (!arch.has_data()) {
-        throw Error(ErrorCode::InvalidState, "Cannot remove baseline from header-only Archive");
+        PHASAR_THROW(InvalidState, "Cannot remove baseline from header-only Archive");
     }
 
     log::detail::ScopedTimer timer("ops", "remove_baseline");

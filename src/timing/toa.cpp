@@ -15,7 +15,7 @@ namespace phasar::timing {
 std::vector<float> make_template_profile(const Archive& arch) {
     arch.validate();
     if (!arch.has_data()) {
-        throw Error(ErrorCode::InvalidState, "make_template_profile requires a data archive");
+        PHASAR_THROW(InvalidState, "make_template_profile requires a data archive");
     }
 
     Archive reduced = arch;
@@ -34,10 +34,10 @@ std::vector<ToaEntry> compute_toas(const Archive& observation,
                                    const ToaOptions& options, const ExecutionContext& /*ctx*/) {
     observation.validate();
     if (!observation.has_data()) {
-        throw Error(ErrorCode::InvalidState, "compute_toas requires a data archive");
+        PHASAR_THROW(InvalidState, "compute_toas requires a data archive");
     }
     if (template_profile == nullptr || template_nbin == 0) {
-        throw Error(ErrorCode::InvalidArgument, "compute_toas requires a template profile");
+        PHASAR_THROW(InvalidArgument, "compute_toas requires a template profile");
     }
 
     // Reduce the observation exactly like the template: total intensity,
@@ -49,9 +49,9 @@ std::vector<ToaEntry> compute_toas(const Archive& observation,
     ops::fscrunch(reduced, fscrunch_options);
 
     if (reduced.nbin() != template_nbin) {
-        throw Error(ErrorCode::InvalidArgument,
-                    "compute_toas: observation nbin (" + std::to_string(reduced.nbin()) +
-                        ") != template nbin (" + std::to_string(template_nbin) + ")");
+        PHASAR_THROW(InvalidArgument,
+                     "compute_toas: observation nbin ({}) != template nbin ({})",
+                     reduced.nbin(), template_nbin);
     }
 
     // Reference frequency for the .tim file: the (weighted) band centre of
@@ -78,9 +78,10 @@ std::vector<ToaEntry> compute_toas(const Archive& observation,
             continue;
         }
         if (reduced.folding_periods[isub] <= 0.0) {
-            throw Error(ErrorCode::InvalidState,
-                        "compute_toas: subint " + std::to_string(isub) +
-                            " has no folding period (PERIOD column missing and no predictor)");
+            PHASAR_THROW(InvalidState,
+                         "compute_toas: subint {} has no folding period (PERIOD column "
+                         "missing and no predictor)",
+                         isub);
         }
 
         const float* subint_profile = reduced.profile_ptr(isub, 0, 0);
@@ -109,7 +110,7 @@ std::vector<ToaEntry> compute_toas(const Archive& observation,
     }
 
     if (toas.empty()) {
-        throw Error(ErrorCode::InvalidState, "compute_toas: every subintegration was skipped");
+        PHASAR_THROW(InvalidState, "compute_toas: every subintegration was skipped");
     }
 
     PHASAR_LOG_INFO("timing", "Measured {} TOA(s) from {} subint(s) at {:.3f} MHz",
@@ -124,9 +125,9 @@ std::string format_tim(const std::vector<ToaEntry>& toas, std::string_view forma
     const bool is_tempo1_format1 = (format == "format1" || format == "FORMAT 1" ||
                                     format == "tempo1");
     if (!is_tempo2_native && !is_tempo1_format1) {
-        throw Error(ErrorCode::InvalidArgument,
-                    "format_tim: unknown .tim format '" + std::string(format) +
-                        "' (use 'tempo2' or 'format1')");
+        PHASAR_THROW(InvalidArgument,
+                     "format_tim: unknown .tim format '{}' (use 'tempo2' or 'format1')",
+                     format);
     }
 
     if (is_tempo1_format1) {

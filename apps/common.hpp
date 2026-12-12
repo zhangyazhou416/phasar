@@ -29,7 +29,8 @@ inline void add_global_options(CLI::App& app, GlobalOptions& opts, const std::st
     app.add_flag("-q,--quiet", opts.quiet, "Only print errors to stderr");
     app.add_flag("-v,--verbose", opts.verbosity, "Increase verbosity (-v debug, -vv trace)");
     app.add_option("--log-level", opts.log_level,
-                   "Set log level(s), e.g. 'debug' or 'io.psrfits:debug,ops:warn'");
+                   "Log level: trace|debug|info|warn|error|critical|off, or per-module "
+                   "overrides like 'io.psrfits:debug,ops:warn'");
     app.add_option("--log-file", opts.log_file, "Also write logs to a rotating file");
     app.add_flag("--no-color", opts.no_color, "Disable colored stderr logs");
 }
@@ -70,12 +71,12 @@ int run_app(CLI::App& app, const GlobalOptions& opts, int argc, char** argv, Fn&
     } catch (const CLI::ParseError& e) {
         return app.exit(e);
     } catch (const phasar::Error& e) {
-        apply_logging(opts);
-        PHASAR_LOG_ERROR("cli", "[{}] {}", phasar::to_string(e.code()), e.what());
+        // PHASAR_THROW already logged this failure at error level (with the
+        // throwing location) before unwinding — do not log it twice here.
         phasar::log::flush();
         return 1;
     } catch (const std::exception& e) {
-        apply_logging(opts);
+        // Non-phasar exceptions carry no built-in logging; surface them here.
         PHASAR_LOG_ERROR("cli", "Unexpected error: {}", e.what());
         phasar::log::flush();
         return 2;

@@ -8,6 +8,8 @@
 #include "phasar/ops/baseline.hpp"
 #include "phasar/ops/fft.hpp"
 
+#include "internal/log_macros.hpp"
+
 namespace phasar::timing {
 
 namespace {
@@ -28,12 +30,11 @@ FourierShiftEstimate fourier_domain_shift(const float* observation,
                                           std::size_t nbin,
                                           const FourierShiftOptions& options) {
     if (observation == nullptr || standard_template == nullptr) {
-        throw Error(ErrorCode::InvalidArgument, "fourier_domain_shift: null profile pointer");
+        PHASAR_THROW(InvalidArgument, "fourier_domain_shift: null profile pointer");
     }
     if (nbin < 4 || (nbin % 2) != 0) {
-        throw Error(ErrorCode::InvalidArgument,
-                    "fourier_domain_shift requires an even nbin >= 4 (got " +
-                        std::to_string(nbin) + ")");
+        PHASAR_THROW(InvalidArgument,
+                     "fourier_domain_shift requires an even nbin >= 4 (got {})", nbin);
     }
 
     // ------------------------------------------------------------------
@@ -62,8 +63,7 @@ FourierShiftEstimate fourier_domain_shift(const float* observation,
         n_harmonics_used = options.max_harmonic;
     }
     if (n_harmonics_used < 2) {
-        throw Error(ErrorCode::InvalidState,
-                    "fourier_domain_shift needs at least 2 usable harmonics");
+        PHASAR_THROW(InvalidState, "fourier_domain_shift needs at least 2 usable harmonics");
     }
 
     std::vector<double> cross_amplitude(n_harmonics_used, 0.0);
@@ -115,8 +115,7 @@ FourierShiftEstimate fourier_domain_shift(const float* observation,
     // meaningful sub-turn shift it never wraps, making it an exact,
     // alias-free starting point for the Newton refinement below.
     if (cross_amplitude[1] <= 0.0) {
-        throw Error(ErrorCode::InvalidState,
-                    "fourier_domain_shift: zero cross power — profile and template "
+        PHASAR_THROW(InvalidState, "fourier_domain_shift: zero cross power — profile and template "
                     "share no signal (check nbin, weights and profile alignment)");
     }
     double tau_radians = cross_phase[1];
@@ -185,10 +184,9 @@ FourierShiftEstimate fourier_domain_shift(const float* observation,
     }
 
     if (s1 <= 0.0 || s2 <= 0.0 || s3 <= 0.0) {
-        throw Error(ErrorCode::InvalidState,
-                    "fourier_domain_shift: degenerate fit (s1=" + std::to_string(s1) +
-                        ", s2=" + std::to_string(s2) + ", s3=" + std::to_string(s3) +
-                        ") — profiles share no significant signal");
+        PHASAR_THROW(InvalidState,
+                     "fourier_domain_shift: degenerate fit (s1={}, s2={}, s3={}) — "
+                     "profiles share no significant signal", s1, s2, s3);
     }
 
     const double scale = s1 / s2;
@@ -229,6 +227,11 @@ FourierShiftEstimate fourier_domain_shift(const float* observation,
         (degrees_of_freedom > 0) ? (chi2 / static_cast<double>(degrees_of_freedom)) : chi2;
     result.harmonics_used = n_harmonics_used;
 
+    PHASAR_LOG_DEBUG("timing",
+                     "FDM fit: shift={:.6f} +/- {:.6f} turns, scale={:.4f} +/- {:.4f}, "
+                     "reduced chisq={:.3f}, harmonics={}",
+                     result.shift_turns, result.shift_error_turns, result.scale,
+                     result.scale_error, result.reduced_chisq, result.harmonics_used);
     return result;
 }
 

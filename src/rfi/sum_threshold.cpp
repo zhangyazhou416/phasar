@@ -71,11 +71,10 @@ void run_1d_sum_threshold(const std::vector<double>& values,
 TimeFrequencyMask detect_sum_threshold(const Archive& arch, const SumThresholdOptions& opt) {
     arch.validate();
     if (!arch.has_data()) {
-        throw Error(ErrorCode::InvalidState, "detect_sum_threshold requires full data archive");
+        PHASAR_THROW(InvalidState, "detect_sum_threshold requires full data archive");
     }
     if (opt.first_threshold <= 0.0 || opt.rho <= 1.0) {
-        throw Error(ErrorCode::InvalidArgument,
-                    "SumThreshold requires first_threshold > 0 and rho > 1.0");
+        PHASAR_THROW(InvalidArgument, "SumThreshold requires first_threshold > 0 and rho > 1.0");
     }
 
     TimeFrequencyMask mask  = TimeFrequencyMask::from_archive(arch);

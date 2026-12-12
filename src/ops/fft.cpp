@@ -14,6 +14,8 @@
 #include <pocketfft_hdronly.h>
 #endif
 
+#include "internal/log_macros.hpp"
+
 namespace phasar::ops {
 
 namespace {
@@ -69,7 +71,7 @@ struct FftWorkspace::Impl {
 
 FftWorkspace::FftWorkspace(std::size_t nbin) : nbin_(nbin) {
     if (nbin_ == 0) {
-        throw Error(ErrorCode::InvalidArgument, "FftWorkspace nbin must be > 0");
+        PHASAR_THROW(InvalidArgument, "FftWorkspace nbin must be > 0");
     }
     impl_ = std::make_unique<Impl>(nbin_);
 }
@@ -111,7 +113,7 @@ void FftWorkspace::inverse_c2r(const std::complex<float>* in_spec, float* out_re
 
 void FftWorkspace::rotate_phase(float* profile, double phase_turns) {
     if (!std::isfinite(phase_turns)) {
-        throw Error(ErrorCode::NumericalError, "Non-finite phase rotation");
+        PHASAR_THROW(NumericalError, "Non-finite phase rotation");
     }
     phase_turns -= std::floor(phase_turns);
     if (phase_turns == 0.0 || nbin_ <= 1) {

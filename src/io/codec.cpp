@@ -25,7 +25,7 @@ std::string to_lower_copy(std::string_view sv) {
 
 void CodecRegistry::register_codec(std::unique_ptr<ArchiveCodec> codec) {
     if (!codec) {
-        throw Error(ErrorCode::InvalidArgument, "Cannot register null ArchiveCodec");
+        PHASAR_THROW(InvalidArgument, "Cannot register null ArchiveCodec");
     }
     const std::string key = to_lower_copy(codec->format_name());
     for (auto& existing : codecs_) {
@@ -41,15 +41,14 @@ void CodecRegistry::register_codec(std::unique_ptr<ArchiveCodec> codec) {
 
 const ArchiveCodec& CodecRegistry::find_reader(const std::filesystem::path& path) const {
     if (!std::filesystem::exists(path)) {
-        throw Error(ErrorCode::FileNotFound, "Archive file not found: " + path.string());
+        PHASAR_THROW(FileNotFound, "Archive file not found: {}", path.string());
     }
     for (const auto& codec : codecs_) {
         if (codec->can_read(path)) {
             return *codec;
         }
     }
-    throw Error(ErrorCode::UnsupportedFormat,
-                "No registered codec can read file: " + path.string());
+    PHASAR_THROW(UnsupportedFormat, "No registered codec can read file: {}", path.string());
 }
 
 const ArchiveCodec& CodecRegistry::find_by_name(std::string_view format) const {
@@ -59,8 +58,7 @@ const ArchiveCodec& CodecRegistry::find_by_name(std::string_view format) const {
             return *codec;
         }
     }
-    throw Error(ErrorCode::UnsupportedFormat,
-                "Unknown archive format: '" + std::string(format) + "'");
+    PHASAR_THROW(UnsupportedFormat, "Unknown archive format: '{}'", format);
 }
 
 std::vector<std::string_view> CodecRegistry::registered_formats() const {
@@ -73,7 +71,9 @@ std::vector<std::string_view> CodecRegistry::registered_formats() const {
 }
 
 Archive CodecRegistry::load(const std::filesystem::path& path, const ReadOptions& opt) const {
-    return find_reader(path).read(path, opt);
+    const ArchiveCodec& codec = find_reader(path);
+    PHASAR_LOG_DEBUG("io", "Reading '{}' with codec '{}'", path.string(), codec.format_name());
+    return codec.read(path, opt);
 }
 
 void CodecRegistry::save(const Archive& arch, const std::filesystem::path& path,

@@ -469,7 +469,7 @@ RawFitsHdu copy_current_hdu_to_raw(fitsfile* src, const std::string& extname) {
     std::size_t mem_size = 2880;
     mem.ptr              = std::malloc(mem_size);
     if (mem.ptr == nullptr) {
-        throw Error(ErrorCode::IoError, "Out of memory allocating CFITSIO memfile buffer");
+        PHASAR_THROW(IoError, "Out of memory allocating CFITSIO memfile buffer");
     }
 
     fitsfile* mem_fptr = nullptr;
