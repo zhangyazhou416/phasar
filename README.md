@@ -1,0 +1,207 @@
+# Phasar
+
+**English** | [中文](README.zh.md)
+
+A modern **C++17** folded pulsar archive processing library and unified CLI toolkit — a clean-room architectural redesign inspired by PSRCHIVE, built for **simplicity, performance, clear observability, extensibility, and effortless installation on Linux and macOS**.
+
+## Highlights
+
+- **Zero-Transpose 4D Data Model**: Stores folded profiles in a single 64-byte-aligned contiguous `[nsub, npol, nchan, nbin]` tensor, matching PSRFITS `SUBINT` layout directly (eliminating hundreds of thousands of per-profile heap allocations).
+- **Pure-API PSRFITS + Dual Extension Interfaces**: Reads and writes PSRFITS (`PRIMARY`, `SUBINT`, `HISTORY`, `PSRPARAM`, `POLYCO`, `T2PREDICT`) via pure CFITSIO C APIs without external template files, with lossless passthrough for unparsed FITS HDUs. Pluggable `ArchiveCodec` / `CodecRegistry` and `FitsHduHandler` interfaces make adding future formats or FITS tables straightforward.
+- **High-Precision Time & Physics State**: Three-part `MJD(int_day, int_sec, frac_sec)` preserving sub-femtosecond precision; explicit differential dedispersion state tracking (`applied_dm`, `applied_dm_ref_mhz`) prevents double-correction.
+- **Zero-Network Offline Build**: Lightweight dependencies (`spdlog`, `PocketFFT`, `CLI11`, `nlohmann/json`, `Catch2`, and the C11 [pgplot](https://github.com/astronomy-software-hub/pgplot) rewrite) are vendored in [`third_party/`](third_party/README.md). Only **CFITSIO** is required from the OS/Homebrew.
+- **Clear Structured Logging**: Backed privately by `spdlog` with per-module loggers (`core`, `io.psrfits`, `ops`, `rfi`, `plot`, `cli`). All logs go strictly to `stderr`, keeping `stdout` clean for `--json` and shell pipelines.
+- **Publication & Interactive Plotting**: Optional `phasar_plot` module powered by the vendored C11 PGPLOT rewrite outputs anti-aliased PNG, native vector PDF, LaTeX, PostScript, and native `/SDL` windows — while keeping all core/signal libraries 100% graphics-free (`-DPHASAR_WITH_PGPLOT=OFF` for headless HPC clusters).
+- **Verified Against PSRCHIVE**: Automated golden regression tests compare `phasar` (`dedisperse + pscrunch + fscrunch + tscrunch`) directly against PSRCHIVE `pam -DFTp` (max relative error `8.37e-6`, within 0.5 int16 LSB).
+
+---
+
+## Architecture
+
+Each module lives in its own subdirectory with an independent `CMakeLists.txt` enforcing a strict unidirectional DAG:
+
+```text
+[L4] phasar_cli (CLI)          [L4] phasar_plot (optional C11 PGPLOT)
+         │                                     │
+         ├───────────────────┬─────────────────┘
+         ▼                   ▼
+[L2] phasar_ops         [L2] phasar_rfi
+(FFT/DM/scrunch/pipe)   (Mask/Median/IQR/SumThreshold)
+         │                   │
+         └─────────┬─────────┘
+                   ▼
+          [L1] phasar_io (CodecRegistry + PsrfitsCodec + FitsHduHandler)
+                   │
+                   ▼
+          [L0] phasar_core (MJD, Archive, ExtensionStore, Error, log)
+```
+
+For full architecture and extension guides, see [docs/DESIGN.md](docs/DESIGN.md).
+
+---
+
+## Build & Install (Linux & macOS)
+
+### Prerequisites
+
+- CMake ≥ 3.18, C11 & C++17 compiler (GCC 9+ / Clang 10+ / Apple Clang)
+- **CFITSIO** (only mandatory system dependency)
+- Optional (auto-detected for `phasar_plot` / parallelism): `OpenMP` (macOS: `libomp`), `SDL2`, `libpng`, `FreeType`, `X11`
+
+#### Linux (Debian / Ubuntu / Deepin)
+
+```bash
+# Minimal (headless / core + PDF/PS/LaTeX plotting)
+sudo apt install cmake g++ pkg-config libcfitsio-dev
+
+# Optional: enable /SDL window, anti-aliased /PNG, and FreeType outline text
+sudo apt install libsdl2-dev libpng-dev libfreetype-dev libx11-dev
+```
+
+#### macOS (Apple Silicon & Intel via Homebrew)
+
+```bash
+# Minimal
+brew install cmake pkg-config cfitsio
+
+# Optional: OpenMP parallelism + /SDL window + /PNG + FreeType text
+brew install libomp sdl2 libpng freetype
+```
+
+### Compile, Test, and Install
+
+```bash
+cmake --preset release
+cmake --build --preset release -j
+ctest --preset release --output-on-failure
+
+# Install (relocatable CMake config + pkg-config + RPATH included)
+sudo cmake --install build/release
+# Or custom prefix (no LD_LIBRARY_PATH / DYLD_LIBRARY_PATH needed):
+cmake --install build/release --prefix ~/.local
+```
+
+### Build Options
+
+| Option | Default | Description |
+| :--- | :--- | :--- |
+| `PHASAR_WITH_PGPLOT` | `ON` | Build `phasar_plot` and `phasar plot` using vendored C11 PGPLOT (`OFF` for headless HPC) |
+| `PHASAR_WITH_OPENMP` | `ON` | Enable OpenMP parallelization (gracefully falls back to single-thread if absent) |
+| `PHASAR_WITH_FFTW3` | `OFF` | Use system `fftw3f` instead of bundled BSD-3 PocketFFT |
+| `PHASAR_USE_SYSTEM_DEPS` | `OFF` | Prefer system/Homebrew packages over `third_party/` |
+| `PHASAR_BUILD_TESTS` | `ON` | Build Catch2 unit and golden regression tests |
+| `PHASAR_ENABLE_SANITIZERS` | `OFF` | Enable AddressSanitizer + UndefinedBehaviorSanitizer (`cmake --preset asan`) |
+| `BUILD_SHARED_LIBS` | `OFF` | Build shared libraries instead of static archives |
+
+### Packaging (DEB / RPM / TXZ)
+
+```bash
+cd build/release
+cpack -G DEB   # Debian/Ubuntu package
+cpack -G RPM   # Fedora/RHEL package
+cpack -G TXZ   # Portable tarball
+```
+
+---
+
+## CLI Quick Start
+
+Single unified `phasar` executable replacing legacy abbreviated tools:
+
+| Subcommand | Replaces | Description |
+| :--- | :--- | :--- |
+| `phasar inspect` | `vap`, `psrstat`, `vip` | Inspect header metadata and physical state (tabular or `--json`) |
+| `phasar edit` | `psredit` | Edit metadata fields (`dm`, `rm`, `name`, `freq`, `bw`, `state`, `scale`, ...) |
+| `phasar process` | `pam`, `psrsh` | Dedisperse, scrunch (`-D -F -T -p -b`), baseline removal, JSON recipes |
+| `phasar zap` | `paz`, `psrzap` | Automatic (`--median`, `--iqr`, `--sum-threshold`) and manual RFI excision |
+| `phasar merge` / `split` | `psradd`, `psrsplit` | Concatenate or split archives in time or frequency |
+| `phasar plot` | `pav`, `psrplot` | Publication PDF/PNG/LaTeX or `/SDL` interactive window |
+
+### Examples
+
+```bash
+# Fast metadata-only inspection (does not load profile arrays)
+phasar inspect obs.fits
+phasar -q inspect --json obs.fits | jq '.shape'
+
+# Edit DM and source name
+phasar edit obs.fits -c dm=26.764,name=J0437-4715 -o obs_fixed.fits
+
+# Dedisperse + frequency/time/polarization scrunch (equivalent to pam -DFTp)
+phasar process obs.fits -D -F -T -p -o obs.DFTp
+
+# Run a declarative JSON processing pipeline
+phasar process obs.fits --pipeline recipe.json -o obs.proc.fits
+
+# Automatic + manual RFI zapping
+phasar zap obs.fits --edge 0.05 --freq 1200:1220 --iqr --sum-threshold -e zap
+
+# Merge / split archives
+phasar merge part1.fits part2.fits -o combined.fits
+phasar split combined.fits --nsub 4 -o chunk
+
+# Plotting (interactive /SDL window or publication files)
+phasar plot obs.fits -D                             # /SDL window (2x2 summary)
+phasar plot obs.fits -D --kind summary -o fig.pdf   # Native vector PDF
+phasar plot obs.fits -D --kind pol -o pol.png       # Anti-aliased PNG (I, L, V + PA)
+phasar plot obs.fits -D --kind profile -o prof.tex  # Native LaTeX
+
+# Fine-grained logging controls (always stderr)
+phasar -v process obs.fits -D -o out.fits
+phasar --log-level=io.psrfits:debug,ops:info --log-file=run.log process obs.fits -DFTp -o out.fits
+```
+
+---
+
+## C++17 Library Usage
+
+```cpp
+#include <phasar/core/log.hpp>
+#include <phasar/io/codec.hpp>
+#include <phasar/ops/dispersion.hpp>
+#include <phasar/ops/scrunch.hpp>
+#include <phasar/rfi/median_iqr.hpp>
+
+int main() {
+    phasar::log::init({phasar::log::Level::Info});
+
+    phasar::Archive arch = phasar::io::load_archive("obs.fits");
+    phasar::rfi::zap_iqr(arch);
+    phasar::ops::dedisperse(arch);
+    phasar::ops::pscrunch(arch);
+    phasar::ops::fscrunch(arch, 0);
+    phasar::ops::tscrunch(arch, 0);
+
+    phasar::io::WriteOptions wopt;
+    wopt.overwrite = true;
+    phasar::io::save_archive(arch, "obs.DFTp", wopt);
+    return 0;
+}
+```
+
+**CMake downstream integration:**
+
+```cmake
+find_package(phasar REQUIRED)
+target_link_libraries(my_app PRIVATE phasar::rfi phasar::ops phasar::io phasar::core)
+```
+
+**pkg-config integration:**
+
+```bash
+g++ -std=c++17 main.cpp -o my_app $(pkg-config --cflags --libs --static phasar)
+```
+
+---
+
+## Roadmap
+
+| Phase | Scope | Status |
+| :--- | :--- | :--- |
+| **M0** | CMake modular build, offline `third_party/`, `phasar_core`, `spdlog` logging | Done |
+| **Phase 1A** | `phasar_io` (PSRFITS + `CodecRegistry` + `FitsHduHandler` + unknown HDU passthrough), `inspect` / `edit` | Done |
+| **Phase 1B** | `phasar_ops` (PocketFFT/FFTW3f, `rotate`, `dedisperse`, `f/t/p/bscrunch`, `baseline`, `merge`/`split`, JSON `pipeline`), golden `pam` regression | Done |
+| **Phase 1C** | `phasar_rfi` (`TimeFrequencyMask`, median, IQR, 2D SumThreshold), `zap` | Done |
+| **Phase 1.5** | Vendored C11 PGPLOT + `phasar_plot` (`summary`, `profile`, `pol`, `freq`, `time`, `dynspec`) + `phasar plot` | Done |
+| **Phase 2** | `phasar_timing` (pure C++ Polyco/T2Predict + PGS/FDM TOAs), `phasar_pol` (Stokes/RM/calibration), `pybind11` zero-copy NumPy package | Planned |
+| **Phase 3** | `phasar_gui` (Dear ImGui + ImPlot interactive workbench), Ceres measurement equation solver, optional additional format codecs | Planned |

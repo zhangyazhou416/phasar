@@ -1,0 +1,207 @@
+# Phasar
+
+[English](README.md) | **中文**
+
+现代 **C++17** 脉冲星折叠档案（Folded Pulsar Archive）处理库与统一命令行工具链——面向 PSRCHIVE 的洁净室（Clean-Room）现代化重构，追求**代码简洁、性能高效、日志清晰、易于维护扩展，以及 Linux 与 macOS 开箱即装**。
+
+## 核心特性
+
+- **零转置 4D 连续内存模型**：将全部脉冲轮廓存于单块 64 字节对齐的连续 `[nsub, npol, nchan, nbin]` 张量中，与 PSRFITS `SUBINT` 磁盘序直接一致，彻底消除数十万次碎片化堆分配。
+- **纯 CFITSIO API PSRFITS + 双层扩展接口**：不依赖外部 `psrheader.fits` 模板文件，完整支持 `PRIMARY`、`SUBINT`、`HISTORY`、`PSRPARAM`、`POLYCO`、`T2PREDICT` 读写，并自动无损透传未解析的 FITS 扩展表；通过 `ArchiveCodec` / `CodecRegistry` 与 `FitsHduHandler` 预留格式级与表级扩展能力。
+- **高精度时刻与可逆物理状态机**：三段式 `MJD(int_day, int_sec, frac_sec)` 保留亚飞秒级测时精度；显式追踪已施加的 `applied_dm` / `applied_dm_ref_mhz`，差分消色散天然幂等，杜绝重复变换。
+- **全离线依赖，零外网构建**：轻量第三方依赖（`spdlog`、`PocketFFT`、`CLI11`、`nlohmann/json`、`Catch2` 及 C11 重写版 [pgplot](https://github.com/astronomy-software-hub/pgplot)）均已离线内置于 [`third_party/`](third_party/README.md)，系统层面仅需安装 **CFITSIO**。
+- **清晰的分模块日志系统**：底层基于 `spdlog` 私有封装（不污染公共头文件），按模块输出（`core`、`io.psrfits`、`ops`、`rfi`、`plot`、`cli`）；全部日志严格输出到 `stderr`，确保 `stdout` 管道（`--json` / 表格）绝对干净。
+- **出版级与原生窗口绘图**：可选 `phasar_plot` 模块内置自研 C11 PGPLOT，一套代码直出抗锯齿 PNG、原生矢量 PDF、LaTeX、PostScript 及 `/SDL` 跨平台原生窗口；核心计算库始终零图形依赖，HPC 无头节点传 `-DPHASAR_WITH_PGPLOT=OFF` 即可关闭。
+- **黄金数值验证**：自动化回归测试直接对标 PSRCHIVE `pam -DFTp`（含负带宽、色散延迟、零权重通道与 Coherence 全偏振），最大相对误差 `8.37 × 10⁻⁶`（在 0.5 个 int16 LSB 量化极限内）。
+
+---
+
+## 分层架构
+
+严格的单向 DAG 依赖，每个子模块独立维护 `CMakeLists.txt`：
+
+```text
+[L4] phasar_cli (统一 CLI)      [L4] phasar_plot (可选 C11 PGPLOT 绘图)
+         │                                     │
+         ├───────────────────┬─────────────────┘
+         ▼                   ▼
+[L2] phasar_ops         [L2] phasar_rfi
+(FFT/消色散/压缩/管线)   (掩码/中值/IQR/SumThreshold)
+         │                   │
+         └─────────┬─────────┘
+                   ▼
+          [L1] phasar_io (CodecRegistry + PsrfitsCodec + FitsHduHandler)
+                   │
+                   ▼
+          [L0] phasar_core (MJD, Archive, ExtensionStore, Error, log)
+```
+
+完整架构设计、日志规范与扩展清单见 [docs/DESIGN.md](docs/DESIGN.md)。
+
+---
+
+## 构建与安装（Linux & macOS）
+
+### 环境要求
+
+- CMake ≥ 3.18，支持 C11 与 C++17 的编译器（GCC 9+ / Clang 10+ / Apple Clang）
+- **CFITSIO**（唯一必选系统依赖）
+- 可选依赖（自动探测，缺失时自动降级）：`OpenMP`（macOS 为 `libomp`）、`SDL2`、`libpng`、`FreeType`、`X11`
+
+#### Linux（Debian / Ubuntu / Deepin）
+
+```bash
+# 最小安装（无头计算 + PDF/PS/LaTeX 矢量出图）
+sudo apt install cmake g++ pkg-config libcfitsio-dev
+
+# 可选：启用 /SDL 交互窗口、抗锯齿 /PNG 与 FreeType 轮廓文字
+sudo apt install libsdl2-dev libpng-dev libfreetype-dev libx11-dev
+```
+
+#### macOS（Apple Silicon & Intel，Homebrew）
+
+```bash
+# 最小安装
+brew install cmake pkg-config cfitsio
+
+# 可选：启用 OpenMP 多线程、/SDL 窗口、/PNG 与 FreeType 轮廓文字
+brew install libomp sdl2 libpng freetype
+```
+
+### 编译、测试与安装
+
+```bash
+cmake --preset release
+cmake --build --preset release -j
+ctest --preset release --output-on-failure
+
+# 安装（含可重定位 CMake Config、pkg-config 与自包含 RPATH）
+sudo cmake --install build/release
+# 或安装到用户目录（无需配置 LD_LIBRARY_PATH / DYLD_LIBRARY_PATH）：
+cmake --install build/release --prefix ~/.local
+```
+
+### 常用构建选项
+
+| 选项 | 默认值 | 说明 |
+| :--- | :--- | :--- |
+| `PHASAR_WITH_PGPLOT` | `ON` | 启用内置 C11 PGPLOT 绘图模块（无头超算集群可设 `OFF`） |
+| `PHASAR_WITH_OPENMP` | `ON` | 启用 OpenMP 并行（缺失时自动优雅降级单线程） |
+| `PHASAR_WITH_FFTW3` | `OFF` | 切换系统 `fftw3f` 替代内置 BSD-3 PocketFFT |
+| `PHASAR_USE_SYSTEM_DEPS` | `OFF` | 优先使用系统/Homebrew 依赖而非 `third_party/` |
+| `PHASAR_BUILD_TESTS` | `ON` | 构建 Catch2 单元测试与黄金回归测试 |
+| `PHASAR_ENABLE_SANITIZERS` | `OFF` | 启用 ASan + UBSan 内存与未定义行为检查（`cmake --preset asan`） |
+| `BUILD_SHARED_LIBS` | `OFF` | 构建动态库（`.so` / `.dylib`）而非静态库 |
+
+### 打包（DEB / RPM / TXZ）
+
+```bash
+cd build/release
+cpack -G DEB   # Debian / Ubuntu / Deepin 安装包
+cpack -G RPM   # Fedora / RHEL 安装包
+cpack -G TXZ   # 便携压缩包
+```
+
+---
+
+## 命令行快速上手
+
+统一入口 `phasar` + 直观子命令，替代原版 50+ 缩写工具：
+
+| 子命令 | 对标 PSRCHIVE 旧工具 | 核心功能 |
+| :--- | :--- | :--- |
+| `phasar inspect` | `vap`, `psrstat`, `vip` | 快速查看头信息、维度与物理状态（表格 / `--json`） |
+| `phasar edit` | `psredit` | 修改元数据与状态（`dm`/`rm`/`name`/`freq`/`bw`/`state`/`scale` 等） |
+| `phasar process` | `pam`, `psrsh` | 消色散、时/频/偏振/相位压缩（`-D -F -T -p -b`）、基线扣除、JSON 管线 |
+| `phasar zap` | `paz`, `psrzap` | 自动（`--median`/`--iqr`/`--sum-threshold`）与手动 RFI 屏蔽 |
+| `phasar merge` / `split` | `psradd`, `psrsplit` | 按时间或频率维度拼接与切分档案 |
+| `phasar plot` | `pav`, `psrplot` | 输出 `/SDL` 交互窗口或出版级 PDF / PNG / LaTeX / PS 图 |
+
+### 常用示例
+
+```bash
+# 快速仅头检查（不分配/读取轮廓样本数据）
+phasar inspect obs.fits
+phasar -q inspect --json obs.fits | jq '.shape'
+
+# 修改 DM 与脉冲星名称
+phasar edit obs.fits -c dm=26.764,name=J0437-4715 -o obs_fixed.fits
+
+# 消色散 + 频压 + 时压 + 偏振压（等价于 pam -DFTp）
+phasar process obs.fits -D -F -T -p -o obs.DFTp
+
+# 执行声明式 JSON 批处理管线
+phasar process obs.fits --pipeline recipe.json -o obs.proc.fits
+
+# 自动 + 手动 RFI 消干扰
+phasar zap obs.fits --edge 0.05 --freq 1200:1220 --iqr --sum-threshold -e zap
+
+# 按时间或频率拼接 / 拆分
+phasar merge part1.fits part2.fits -o combined.fits
+phasar split combined.fits --nsub 4 -o chunk
+
+# 绘图（原生 SDL 窗口或出版级矢量/光栅文件）
+phasar plot obs.fits -D                             # 弹 /SDL 窗（2x2 总览图）
+phasar plot obs.fits -D --kind summary -o fig.pdf   # 原生矢量 PDF
+phasar plot obs.fits -D --kind pol -o pol.png       # 抗锯齿 PNG（Stokes I/L/V + PA）
+phasar plot obs.fits -D --kind profile -o prof.tex  # 原生 LaTeX 源码
+
+# 精细日志控制（始终输出到 stderr，不影响 stdout）
+phasar -v process obs.fits -D -o out.fits
+phasar --log-level=io.psrfits:debug,ops:info --log-file=run.log process obs.fits -DFTp -o out.fits
+```
+
+---
+
+## C++17 库集成示例
+
+```cpp
+#include <phasar/core/log.hpp>
+#include <phasar/io/codec.hpp>
+#include <phasar/ops/dispersion.hpp>
+#include <phasar/ops/scrunch.hpp>
+#include <phasar/rfi/median_iqr.hpp>
+
+int main() {
+    phasar::log::init({phasar::log::Level::Info});
+
+    phasar::Archive arch = phasar::io::load_archive("obs.fits");
+    phasar::rfi::zap_iqr(arch);
+    phasar::ops::dedisperse(arch);
+    phasar::ops::pscrunch(arch);
+    phasar::ops::fscrunch(arch, 0);
+    phasar::ops::tscrunch(arch, 0);
+
+    phasar::io::WriteOptions wopt;
+    wopt.overwrite = true;
+    phasar::io::save_archive(arch, "obs.DFTp", wopt);
+    return 0;
+}
+```
+
+**CMake 下游集成：**
+
+```cmake
+find_package(phasar REQUIRED)
+target_link_libraries(my_app PRIVATE phasar::rfi phasar::ops phasar::io phasar::core)
+```
+
+**pkg-config 编译：**
+
+```bash
+g++ -std=c++17 main.cpp -o my_app $(pkg-config --cflags --libs --static phasar)
+```
+
+---
+
+## 开发路线与进度
+
+| 阶段 | 内容 | 状态 |
+| :--- | :--- | :--- |
+| **M0** | 模块化 CMake 构建、离线 `third_party/`、`phasar_core`、`spdlog` 分模块日志 | 已完成 |
+| **Phase 1A** | `phasar_io`（PSRFITS + `CodecRegistry` + `FitsHduHandler` + 未知 HDU 无损透传）、`inspect` / `edit` | 已完成 |
+| **Phase 1B** | `phasar_ops`（PocketFFT/FFTW3f、`rotate`、`dedisperse`、`f/t/p/bscrunch`、`baseline`、`merge`/`split`、JSON `pipeline`）、`pam` 黄金回归测试 | 已完成 |
+| **Phase 1C** | `phasar_rfi`（`TimeFrequencyMask`、中值、IQR、二维 SumThreshold）、`zap` | 已完成 |
+| **Phase 1.5** | 内置 C11 PGPLOT + `phasar_plot`（`summary`、`profile`、`pol`、`freq`、`time`、`dynspec`）+ `phasar plot` | 已完成 |
+| **Phase 2** | `phasar_timing`（纯 C++ Polyco/T2Predict + PGS/FDM 测时）、`phasar_pol`（Stokes/RM/定标）、`pybind11` 零拷贝 Python 绑定 | 规划中 |
+| **Phase 3** | `phasar_gui`（Dear ImGui + ImPlot 交互工作台）、Ceres 偏振测量方程引擎、按需扩展其他格式编解码器 | 规划中 |
