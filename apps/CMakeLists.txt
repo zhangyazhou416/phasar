@@ -30,6 +30,34 @@ phasar_add_app(psrzap     phasar::rfi phasar::io)
 phasar_add_app(psrrm      phasar::pol phasar::io)
 phasar_add_app(psrtoa     phasar::timing phasar::io)
 
+# psrgui — Dear ImGui + ImPlot interactive workbench (special: links GUI libs)
+if(PHASAR_WITH_GUI)
+    add_executable(psrgui psrgui.cpp $<TARGET_OBJECTS:phasar_gui_objs>)
+    set_target_properties(psrgui PROPERTIES
+        CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
+    )
+    target_compile_definitions(psrgui PRIVATE
+        PHASAR_VERSION_STRING="${PROJECT_VERSION}"
+    )
+    target_include_directories(psrgui PRIVATE
+        ${PROJECT_SOURCE_DIR}/src
+        ${PHASAR_GUI_INCLUDE_DIRS}
+    )
+    target_link_libraries(psrgui PRIVATE
+        phasar::rfi phasar::ops phasar::io phasar::core
+        ${PHASAR_GUI_LINK_LIBS} ${OPENGL_LIBRARIES}
+        $<BUILD_INTERFACE:phasar_cli11>
+        $<BUILD_INTERFACE:phasar_warnings>
+        $<BUILD_INTERFACE:phasar_internal_logging>
+    )
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        target_compile_options(psrgui PRIVATE -Wno-array-bounds -Wno-stringop-overread)
+    endif()
+    install(TARGETS psrgui
+        RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}" COMPONENT runtime
+    )
+endif()
+
 if(PHASAR_WITH_PGPLOT)
     phasar_add_app(psrplot phasar::plot phasar::io)
 endif()

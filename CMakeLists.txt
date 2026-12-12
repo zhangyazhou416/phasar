@@ -60,10 +60,6 @@ find_package(Threads REQUIRED)
 add_subdirectory(src)
 add_subdirectory(apps)
 
-if(PHASAR_WITH_GUI)
-    add_subdirectory(apps/phasar_gui)
-endif()
-
 if(PHASAR_BUILD_PYTHON)
     add_subdirectory(python)
 endif()
