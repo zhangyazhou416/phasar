@@ -93,14 +93,13 @@ TEST_CASE("Single-axis correction undoes a distorted observation", "[pol][cal]")
 
     phasar::pol::apply_single_axis(obs, correction);
 
-    // After correction the PA must be restored to zero (U ~ 0) and Q/I ratio
-    // to the intrinsic linear polarization of the pulse.
+    // After correction the PA must be restored to zero (U ~ 0) and Q must
+    // return to the intrinsic peak value: q_int = 4 * pulse(32) = 40.
     const std::size_t peak = 32;
     const double q_corr = obs.profile_ptr(0, 1, 0)[peak];
     const double u_corr = obs.profile_ptr(0, 2, 0)[peak];
-    const double i_corr = obs.profile_ptr(0, 0, 0)[peak];
     REQUIRE(u_corr == Catch::Approx(0.0).margin(1e-4));
-    REQUIRE(q_corr / i_corr == Catch::Approx(0.4).margin(1e-3));  // 4/10 intrinsic
+    REQUIRE(q_corr == Catch::Approx(40.0).margin(1e-3));
     REQUIRE(obs.state.poln_calibrated);
 
     // Shape mismatch guard
