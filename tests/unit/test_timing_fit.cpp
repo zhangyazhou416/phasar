@@ -5,11 +5,14 @@
 #include "phasar/core/error.hpp"
 #include "phasar/core/mjd.hpp"
 #include "phasar/core/predictor.hpp"
+#include "phasar/timing/chebyshev.hpp"
 #include "phasar/timing/fit.hpp"
 #include "phasar/timing/polyco.hpp"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
 #include <cmath>
 #include <optional>
 #include <vector>
@@ -264,4 +267,58 @@ TEST_CASE("apply_par_updates appends parameters missing from the file", "[timing
 
     CHECK(updated.find("PSRJ J0437-4715") != std::string::npos);
     CHECK(updated.find("DM 3") != std::string::npos);
+}
+
+TEST_CASE("PhasePredictor::covers reports validity windows", "[timing][fit]") {
+    // Polyco: single row with a 600-minute (10 h) validity window.
+    PolycoRow row;
+    row.ref_mjd = 60500.5;
+    row.ref_phs = 0.0;
+    row.ref_f0 = 100.0;
+    row.ncoef = 1;
+    row.nspan = 600;
+    row.coeff[0] = 0.0;
+    const PolycoPredictor polyco(std::vector<PolycoRow>{row});
+
+    CHECK(polyco.covers(MJD::from_double_days(60500.5), 1400.0));
+    CHECK(polyco.covers(MJD::from_double_days(60500.9), 1400.0));
+    CHECK_FALSE(polyco.covers(MJD::from_double_days(60500.4), 1400.0));
+    CHECK_FALSE(polyco.covers(MJD::from_double_days(60501.5), 1400.0));
+
+    // Chebyshev: one segment spanning 1 hour and 1000-2000 MHz.
+    const std::string text = "ChebyModelSet 1 segments\n"
+                             "ChebyModel BEGIN\n"
+                             "PSRNAME TEST\n"
+                             "SITENAME TST\n"
+                             "TIME_RANGE 60000.0 60000.0416666666666667\n"
+                             "FREQ_RANGE 1000.0 2000.0\n"
+                             "DISPERSION_CONSTANT 0.0\n"
+                             "NCOEFF_TIME 2\n"
+                             "NCOEFF_FREQ 1\n"
+                             "COEFFS 1.0\n"
+                             "COEFFS 0.001\n"
+                             "ChebyModel END\n";
+    const phasar::Chebyshev2DPredictor cheby = phasar::Chebyshev2DPredictor::from_text(text);
+
+    CHECK(cheby.covers(MJD::from_double_days(60000.0), 1500.0));
+    CHECK(cheby.covers(MJD::from_double_days(60000.02), 1200.0));
+    CHECK_FALSE(cheby.covers(MJD::from_double_days(60000.05), 1500.0)); // time out
+    CHECK_FALSE(cheby.covers(MJD::from_double_days(60000.02), 2500.0)); // freq out
+    CHECK_FALSE(cheby.covers(MJD::from_double_days(59999.9), 1500.0));
+}
+
+TEST_CASE("fit_timing rejects TOAs outside the predictor window", "[timing][fit]") {
+    const double f0 = 100.0;
+    const PolycoPredictor predictor = make_flat_predictor(f0); // 10 h window
+
+    Injection injection;
+    injection.delta_f0 = 1.0e-4;
+    std::vector<ToaEntry> toas = synthetic_toas(predictor, f0, 10, 100, 1.0, 5u, injection);
+    // Push the last TOA beyond the polyco window (+10 h).
+    toas.back().arrival = MJD::from_double_days(toas.back().arrival.to_double_days() + 10.0 / 24.0);
+
+    phasar::timing::TimingFitOptions options;
+    REQUIRE_THROWS_AS(phasar::timing::fit_timing(toas, predictor, options), phasar::Error);
+    REQUIRE_THROWS_WITH(phasar::timing::fit_timing(toas, predictor, options),
+                        Catch::Matchers::ContainsSubstring("validity window"));
 }

@@ -1,11 +1,11 @@
 #pragma once
 
+#include "phasar/core/mjd.hpp"
+#include "phasar/core/predictor.hpp"
+
 #include <memory>
 #include <string_view>
 #include <vector>
-
-#include "phasar/core/mjd.hpp"
-#include "phasar/core/predictor.hpp"
 
 namespace phasar {
 
@@ -28,7 +28,7 @@ namespace phasar {
 /// deliberately ignored here; per-channel dispersive corrections are the job
 /// of the ops::dedisperse operator, not of the phase model.
 class PolycoPredictor final : public PhasePredictor {
-public:
+  public:
     /// Wrap rows loaded from a PSRFITS POLYCO table (PolycoExtension::rows).
     explicit PolycoPredictor(std::vector<PolycoRow> rows);
 
@@ -36,6 +36,11 @@ public:
     /// [ref_mjd, ref_mjd + nspan_minutes/1440] contains it; when no window
     /// contains the epoch, the row with the nearest window centre is used.
     const PolycoRow& select_row(const MJD& epoch) const;
+
+    /// True when the epoch falls inside a row's validity window
+    /// [ref_mjd, ref_mjd + nspan minutes]. TEMPO1 polyco are topocentric
+    /// and referenced to a single frequency, so freq_mhz is not checked.
+    bool covers(const MJD& epoch, double freq_mhz) const override;
 
     Phase phase(const MJD& epoch, double freq_mhz) const override;
     double spin_freq_hz(const MJD& epoch, double freq_mhz) const override;
@@ -45,7 +50,7 @@ public:
 
     const std::vector<PolycoRow>& rows() const noexcept { return rows_; }
 
-private:
+  private:
     std::vector<PolycoRow> rows_;
 };
 

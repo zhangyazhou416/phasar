@@ -229,6 +229,24 @@ TimingFitResult fit_timing(const std::vector<ToaEntry>& toas, const PhasePredict
         }
     }
 
+    // Refuse to fit TOAs that the predictor does not cover: outside its
+    // validity window the polynomial model extrapolates and the "residuals"
+    // diverge to garbage (a ChebyModelSet often spans only part of a long
+    // observation), so the fit would silently fit noise structure.
+    int outside = 0;
+    for (const ToaEntry& toa : toas) {
+        if (!predictor.covers(toa.arrival, toa.freq_mhz)) {
+            ++outside;
+        }
+    }
+    if (outside > 0) {
+        PHASAR_THROW(InvalidState,
+                     "{} of {} TOAs lie outside the phase predictor's validity "
+                     "window; regenerate the ephemeris (polyco / ChebyModelSet) "
+                     "to span the whole observation before fitting",
+                     outside, toas.size());
+    }
+
     TimingFitResult result;
     result.n_toas = static_cast<int>(toas.size());
     result.residuals_us.assign(toas.size(), 0.0);

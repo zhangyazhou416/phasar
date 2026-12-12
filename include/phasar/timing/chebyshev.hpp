@@ -1,12 +1,12 @@
 #pragma once
 
+#include "phasar/core/mjd.hpp"
+#include "phasar/core/predictor.hpp"
+
 #include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
-
-#include "phasar/core/mjd.hpp"
-#include "phasar/core/predictor.hpp"
 
 namespace phasar {
 
@@ -16,17 +16,17 @@ struct ChebyshevSegment {
     std::string pulsar_name;
     std::string site_name;
 
-    double mjd_start = 0.0;       // Segment validity window [mjd_start, mjd_end)
-    double mjd_end   = 0.0;
-    double freq_start_mhz = 0.0;  // Frequency span covered by the fit (linear MHz)
-    double freq_end_mhz   = 0.0;
+    double mjd_start = 0.0; // Segment validity window [mjd_start, mjd_end)
+    double mjd_end = 0.0;
+    double freq_start_mhz = 0.0; // Frequency span covered by the fit (linear MHz)
+    double freq_end_mhz = 0.0;
 
     /// Dispersive phase constant (turns * MHz^2): the cold-plasma phase delay
     /// K / freq_mhz^2 is added to the Chebyshev surface during evaluation.
     double dispersion_constant = 0.0;
 
-    std::size_t ncoeff_time = 0;  // Number of Chebyshev coefficients along time
-    std::size_t ncoeff_freq = 0;  // Number of Chebyshev coefficients along frequency
+    std::size_t ncoeff_time = 0; // Number of Chebyshev coefficients along time
+    std::size_t ncoeff_freq = 0; // Number of Chebyshev coefficients along frequency
 
     /// Flat coefficient matrix, laid out as coeffs[ifreq * ncoeff_time + itime].
     std::vector<double> coeffs;
@@ -53,7 +53,7 @@ struct ChebyshevSegment {
 ///
 /// using the standard derivative recurrence T'_{k+1} = 2*u*T'_k + 2*T_k - T'_{k-1}.
 class Chebyshev2DPredictor final : public PhasePredictor {
-public:
+  public:
     /// Parse a tempo2 "ChebyModelSet ... ChebyModel BEGIN ... END" text block,
     /// e.g. the raw T2PREDICT table contents stored in ObsMetadata::predictor_raw.
     static Chebyshev2DPredictor from_text(std::string_view t2predict_text);
@@ -64,12 +64,17 @@ public:
     /// segment by distance of the epoch to the window centre.
     const ChebyshevSegment& select_segment(double mjd_day) const;
 
+    /// True when some segment's time window contains the epoch AND that
+    /// segment's frequency range contains freq_mhz. Outside the window the
+    /// Chebyshev surface extrapolates and diverges.
+    bool covers(const MJD& epoch, double freq_mhz) const override;
+
     Phase phase(const MJD& epoch, double freq_mhz) const override;
     double spin_freq_hz(const MJD& epoch, double freq_mhz) const override;
 
     const std::vector<ChebyshevSegment>& segments() const noexcept { return segments_; }
 
-private:
+  private:
     std::vector<ChebyshevSegment> segments_;
 };
 
