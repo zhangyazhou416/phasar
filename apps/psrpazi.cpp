@@ -193,6 +193,31 @@ double nice_step(double span) {
     return mult * mag;
 }
 
+/// SI-prefix scale for an axis whose largest magnitude is max_abs. Dividing
+/// the plotted values by factor keeps the tick labels short and avoids the
+/// crowded PGPLOT "5000 x10^4"-style exponent labels.
+struct AxisScale {
+    double factor = 1.0;
+    const char* suffix = "";
+};
+
+AxisScale choose_axis_scale(double max_abs) {
+    if (!(max_abs > 0.0) || !std::isfinite(max_abs)) {
+        return {};
+    }
+    const double exponent = std::floor(std::log10(max_abs));
+    if (exponent >= 9.0) {
+        return {1e9, "G"};
+    }
+    if (exponent >= 6.0) {
+        return {1e6, "M"};
+    }
+    if (exponent >= 3.0) {
+        return {1e3, "k"};
+    }
+    return {};
+}
+
 /// Basename of a path, for the header line.
 std::string basename_of(const std::string& path) {
     const std::size_t slash = path.find_last_of('/');
@@ -667,12 +692,27 @@ void PaziApp::draw_total_profile() {
         phase[ib] = static_cast<float>(ib) / static_cast<float>(nb);
     }
 
+    // Scale the total flux to a readable SI prefix (k/M/G) so the y tick
+    // labels stay short instead of overlapping large exponent labels.
+    const AxisScale scale = choose_axis_scale(std::max(std::fabs(vmin), std::fabs(vmax)));
+    std::vector<float> scaled(nb);
+    for (std::size_t ib = 0; ib < nb; ++ib) {
+        scaled[ib] = total_profile_[ib] / static_cast<float>(scale.factor);
+    }
+    std::string y_label = "Total";
+    if (scale.suffix[0] != '\0') {
+        y_label += " (";
+        y_label += scale.suffix;
+        y_label += ")";
+    }
+
     plot::Pg& pg = *pg_;
     pg.panel(kMainVpX0, kMainVpX1, kTotalVpY0, kTotalVpY1, 0.0, 1.0,
-             static_cast<double>(vmin - pad), static_cast<double>(vmax + pad));
+             static_cast<double>(vmin - pad) / scale.factor,
+             static_cast<double>(vmax + pad) / scale.factor);
     pg.frame("BCNST", "BCNST");
-    pg.line(phase.data(), total_profile_.data(), static_cast<int>(nb));
-    pg.labels("", "Total");
+    pg.line(phase.data(), scaled.data(), static_cast<int>(nb));
+    pg.labels("", y_label);
 
     // The single shared phase-axis title is placed at the bottom of the page
     // (below the total strip's tick labels) so it is not clipped by the
