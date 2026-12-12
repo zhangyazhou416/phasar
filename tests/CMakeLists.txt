@@ -58,3 +58,11 @@ if(PHASAR_BUILD_PYTHON AND NOT PHASAR_ENABLE_SANITIZERS)
             ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/python/test_bindings.py
     )
 endif()
+
+# Integration test: full CLI pipeline chain
+if(NOT PHASAR_ENABLE_SANITIZERS)
+    add_test(
+        NAME integration_pipeline
+        COMMAND ${CMAKE_SOURCE_DIR}/tests/integration/test_pipeline.sh
+    )
+endif()
