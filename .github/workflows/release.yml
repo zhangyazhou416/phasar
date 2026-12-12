@@ -70,13 +70,27 @@ jobs:
         working-directory: build
         run: cpack -G TXZ
 
+      - name: Upload packages as workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: packages-${{ matrix.os }}
+          path: |
+            build/phasar*.deb
+            build/phasar*.rpm
+            build/phasar*.tar.gz
+            build/phasar*.tar.xz
+          if-no-files-found: warn
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           name: phasar ${{ github.ref_name }}
           generate_release_notes: true
+          # CPack names the Debian package with underscores
+          # (phasar_<version>_<arch>.deb, the Debian convention) while RPM
+          # and the tarball use hyphens; match both.
           files: |
-            build/phasar-*.deb
-            build/phasar-*.rpm
-            build/phasar-*.tar.gz
-            build/phasar-*.tar.xz
+            build/phasar*.deb
+            build/phasar*.rpm
+            build/phasar*.tar.gz
+            build/phasar*.tar.xz
