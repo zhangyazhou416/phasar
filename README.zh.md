@@ -212,5 +212,6 @@ g++ -std=c++17 main.cpp -o my_app $(pkg-config --cflags --libs --static phasar)
 | **Phase 1.5** | 内置 C11 PGPLOT + `phasar_plot`（`summary`、`profile`、`pol`、`freq`、`time`、`dynspec`）+ `phasar plot` | 已完成 |
 | **Phase 2A** | `phasar_timing`：纯 C++ `PolycoPredictor`（TEMPO1）+ `Chebyshev2DPredictor`（tempo2 ChebyModelSet）+ Taylor (1992) 傅里叶域测时 + `psrtoa`；黄金验证对标本机 `pat -A PGS` | 已完成 |
 | **Phase 2B** | `phasar_pol`：PSRCHIVE 精确一致的 `Coherence ↔ Stokes` 基变换（线/圆馈源）、差分 `defaraday` 去法拉第、RM synthesis + `psrrm` | 已完成 |
-| **Phase 2C** | 噪声管/通量定标（`psrcal`）、`pybind11` 零拷贝 Python 绑定 | 规划中 |
+| **Phase 2C（Python）** | `pybind11` 零拷贝 NumPy 绑定：`phasar.load/save`、`Archive.data()` 视图、算子与 RFI 封装；安装至 `lib/python3.X/site-packages` | 已完成 |
+| **Phase 2C（定标）** | 噪声管/通量定标（`psrcal`） | 规划中 |
 | **Phase 3** | `phasar_gui`（Dear ImGui + ImPlot 交互工作台）、Ceres 偏振测量方程引擎、按需扩展其他格式编解码器 | 规划中 |

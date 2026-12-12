@@ -212,5 +212,6 @@ g++ -std=c++17 main.cpp -o my_app $(pkg-config --cflags --libs --static phasar)
 | **Phase 1.5** | Vendored C11 PGPLOT + `phasar_plot` (`summary`, `profile`, `pol`, `freq`, `time`, `dynspec`) + `phasar plot` | Done |
 | **Phase 2A** | `phasar_timing`: pure C++ `PolycoPredictor` (TEMPO1) + `Chebyshev2DPredictor` (tempo2 ChebyModelSet) + Taylor (1992) Fourier-domain TOA fit + `psrtoa`; golden-verified against `pat -A PGS` | Done |
 | **Phase 2B** | `phasar_pol`: PSRCHIVE-exact `Coherence <-> Stokes` conversion (linear & circular feeds), differential `defaraday`, RM synthesis + `psrrm` | Done |
-| **Phase 2C** | Noise-diode / flux calibration (`psrcal`), `pybind11` zero-copy NumPy package | Planned |
+| **Phase 2C (python)** | `pybind11` zero-copy NumPy package: `phasar.load/save`, `Archive.data()` views, ops & RFI wrappers; installed into `lib/python3.X/site-packages` | Done |
+| **Phase 2C (cal)** | Noise-diode / flux calibration (`psrcal`) | Planned |
 | **Phase 3** | `phasar_gui` (Dear ImGui + ImPlot interactive workbench), Ceres measurement equation solver, optional additional format codecs | Planned |

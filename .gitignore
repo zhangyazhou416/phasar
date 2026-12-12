@@ -20,3 +20,7 @@ compile_commands.json
 *.log
 *.tmp
 .DS_Store
+*.out
+*.txt
+!CMakeLists.txt__pycache__/
+*.pyc
