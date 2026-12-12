@@ -466,7 +466,7 @@ int main(int argc, char** argv) {
             }
 
             // ================================================================
-            // Main panel area (2x2 ImPlot subplots)
+            // Main panel area: pazi-style heatmap layout
             // ================================================================
             std::vector<float> phases;
             if (view.valid) {
@@ -485,7 +485,6 @@ int main(int argc, char** argv) {
                         ImPlot::SetupAxisLimits(ImAxis_X1, 0.0, 1.0, ImPlotCond_Always);
                         ImPlot::PlotLine("##arch", phases.data(), view.profile.data(),
                                          static_cast<int>(view.nbin));
-                        // Overlay: DM preview profile in a different color
                         if (!dm_preview_profile.empty() &&
                             dm_preview_profile.size() == view.nbin) {
                             ImPlot::SetNextLineStyle(ImVec4(1.0f, 0.6f, 0.2f, 0.8f));
@@ -496,52 +495,52 @@ int main(int argc, char** argv) {
                         ImPlot::EndPlot();
                     }
 
-                    // --- Panel 2: Frequency vs phase + click-to-select ---------
+                    // --- Panel 2: Frequency vs Phase heatmap (pazi-style) -------
+                    // [nchan rows, nbin cols] from subint 0 (or weighted mean).
                     if (ImPlot::BeginPlot("##freqphase")) {
+                        // Build the heatmap data: [nchan, nbin] row-major.
+                        // Row = channel, col = phase bin.
+                        // Use weighted mean across subintegrations for a stable view.
+                        static std::vector<float> fp_data;
+                        fp_data.resize(view.nchan * view.nbin);
+                        for (std::size_t ic = 0; ic < view.nchan; ++ic) {
+                            double wsum = 0.0;
+                            for (std::size_t ib = 0; ib < view.nbin; ++ib)
+                                fp_data[ic * view.nbin + ib] = 0.0f;
+                            for (std::size_t is = 0; is < view.nsub; ++is) {
+                                const float w = arch->weight(is, ic);
+                                if (w <= 0.0f) continue;
+                                const float* p = arch->profile_ptr(is, 0, ic);
+                                for (std::size_t ib = 0; ib < view.nbin; ++ib)
+                                    fp_data[ic * view.nbin + ib] += w * p[ib];
+                                wsum += static_cast<double>(w);
+                            }
+                            if (wsum > 0.0)
+                                for (std::size_t ib = 0; ib < view.nbin; ++ib)
+                                    fp_data[ic * view.nbin + ib] =
+                                        static_cast<float>(fp_data[ic * view.nbin + ib] / wsum);
+                        }
+
                         ImPlot::SetupAxes("Phase", "Channel",
-                                          ImPlotAxisFlags_AutoFit, ImPlotAxisFlags_AutoFit);
+                                          0, 0);
                         ImPlot::SetupAxisLimits(ImAxis_X1, 0.0, 1.0, ImPlotCond_Always);
                         ImPlot::SetupAxisLimits(ImAxis_Y1, -0.5,
                                                 static_cast<double>(view.nchan) - 0.5,
                                                 ImPlotCond_Always);
+                        // PlotHeatmap: rows = Y (channel), cols = X (phase).
+                        // Our fp_data is [chan][bin] = row-major [nchan][nbin],
+                        // which ImPlot interprets as [rows][cols] = correct.
+                        ImPlot::PlotHeatmap("##fp", fp_data.data(),
+                                            static_cast<int>(view.nchan),
+                                            static_cast<int>(view.nbin),
+                                            0.0, 0.0, nullptr);
 
-                        // Wire-frame: draw a thin line per channel
-                        for (std::size_t ichan = 0; ichan < view.nchan; ++ichan) {
-                            // Thinning for dense channel counts
-                            if (view.nchan > 32 && ichan % (view.nchan / 32) != 0)
-                                continue;
-                            const bool flagged =
-                                arch->weight(0, ichan) <= 0.0f;
-                            if (flagged)
-                                ImPlot::SetNextLineStyle(ImVec4(1.0f, 0.2f, 0.2f, 0.5f));
-                            else
-                                ImPlot::SetNextLineStyle(ImVec4(0.4f, 0.7f, 1.0f, 0.7f));
-
-                            std::vector<float> ys(view.nbin);
-                            for (std::size_t i = 0; i < view.nbin; ++i)
-                                ys[i] = static_cast<float>(ichan);
-                            char label[24];
-                            std::snprintf(label, sizeof(label), "##ch%zu", ichan);
-                            ImPlot::PlotLine(label, phases.data(), ys.data(),
-                                             static_cast<int>(view.nbin));
-                        }
-
-                        // Click-to-select: detect double-click / hover in plot area
+                        // Click-to-select: detect hover in plot area
                         if (ImPlot::IsPlotHovered()) {
                             ImPlotPoint mouse = ImPlot::GetPlotMousePos();
-                            const int hovered_chan =
-                                static_cast<int>(mouse.y + 0.5);
+                            const int hovered_chan = static_cast<int>(mouse.y + 0.5);
                             if (hovered_chan >= 0 &&
                                 hovered_chan < static_cast<int>(view.nchan)) {
-                                // Highlight the hovered channel
-                                ImPlot::SetNextLineStyle(ImVec4(1.0f, 1.0f, 0.0f, 1.0f), 2.0f);
-                                std::vector<float> ys(view.nbin);
-                                for (std::size_t i = 0; i < view.nbin; ++i)
-                                    ys[i] = static_cast<float>(hovered_chan);
-                                ImPlot::PlotLine("##hovered", phases.data(),
-                                                 ys.data(),
-                                                 static_cast<int>(view.nbin));
-
                                 // Double-click selects the channel
                                 if (ImGui::IsMouseDoubleClicked(0)) {
                                     slice_chan = static_cast<std::size_t>(hovered_chan);
@@ -554,31 +553,44 @@ int main(int argc, char** argv) {
                         ImPlot::EndPlot();
                     }
 
-                    // --- Panel 3: Time vs phase (wire-frame per subint) --------
+                    // --- Panel 3: Time vs Phase heatmap (pazi-style) ------------
+                    // [nsub rows, nbin cols] from channel 0 (or weighted mean).
                     if (ImPlot::BeginPlot("##timephase")) {
-                        ImPlot::SetupAxes("Phase", "Subint",
-                                          ImPlotAxisFlags_AutoFit, ImPlotAxisFlags_AutoFit);
+                        static std::vector<float> tp_data;
+                        tp_data.resize(view.nsub * view.nbin);
+                        for (std::size_t is = 0; is < view.nsub; ++is) {
+                            double wsum = 0.0;
+                            for (std::size_t ib = 0; ib < view.nbin; ++ib)
+                                tp_data[is * view.nbin + ib] = 0.0f;
+                            for (std::size_t ic = 0; ic < view.nchan; ++ic) {
+                                const float w = arch->weight(is, ic);
+                                if (w <= 0.0f) continue;
+                                const float* p = arch->profile_ptr(is, 0, ic);
+                                for (std::size_t ib = 0; ib < view.nbin; ++ib)
+                                    tp_data[is * view.nbin + ib] += w * p[ib];
+                                wsum += static_cast<double>(w);
+                            }
+                            if (wsum > 0.0)
+                                for (std::size_t ib = 0; ib < view.nbin; ++ib)
+                                    tp_data[is * view.nbin + ib] =
+                                        static_cast<float>(tp_data[is * view.nbin + ib] / wsum);
+                        }
+
+                        ImPlot::SetupAxes("Phase", "Subint", 0, 0);
                         ImPlot::SetupAxisLimits(ImAxis_X1, 0.0, 1.0, ImPlotCond_Always);
                         ImPlot::SetupAxisLimits(ImAxis_Y1, -0.5,
                                                 static_cast<double>(view.nsub) - 0.5,
                                                 ImPlotCond_Always);
-                        for (std::size_t isub = 0; isub < view.nsub; ++isub) {
-                            if (view.nsub > 32 && isub % (view.nsub / 32) != 0) continue;
-                            std::vector<float> ys(view.nbin);
-                            for (std::size_t i = 0; i < view.nbin; ++i)
-                                ys[i] = static_cast<float>(isub);
-                            char label[24];
-                            std::snprintf(label, sizeof(label), "##sub%zu", isub);
-                            ImPlot::PlotLine(label, phases.data(), ys.data(),
-                                             static_cast<int>(view.nbin));
-                        }
+                        ImPlot::PlotHeatmap("##tp", tp_data.data(),
+                                            static_cast<int>(view.nsub),
+                                            static_cast<int>(view.nbin),
+                                            0.0, 0.0, nullptr);
                         ImPlot::EndPlot();
                     }
 
-                    // --- Panel 4: Dynamic spectrum heatmap + click-to-flag ----
+                    // --- Panel 4: Dynamic spectrum heatmap ----------------------
                     if (ImPlot::BeginPlot("##dynspec")) {
-                        ImPlot::SetupAxes("Channel", "Subint",
-                                          ImPlotAxisFlags_AutoFit, ImPlotAxisFlags_AutoFit);
+                        ImPlot::SetupAxes("Channel", "Subint", 0, 0);
                         ImPlot::SetupAxisLimits(ImAxis_X1, -0.5,
                                                 static_cast<double>(view.nchan) - 0.5,
                                                 ImPlotCond_Always);
@@ -590,36 +602,25 @@ int main(int argc, char** argv) {
                                             static_cast<int>(view.nchan),
                                             0.0, 0.0, nullptr);
 
-                        // Mouse interaction on the heatmap
+                        // Mouse interaction: hover tooltip + click to flag
                         if (ImPlot::IsPlotHovered()) {
                             ImPlotPoint mouse = ImPlot::GetPlotMousePos();
-                            const int hover_chan =
-                                static_cast<int>(mouse.x + 0.5);
-                            const int hover_sub =
-                                static_cast<int>(mouse.y + 0.5);
-                            if (hover_chan >= 0 && hover_chan < static_cast<int>(view.nchan) &&
-                                hover_sub >= 0 && hover_sub < static_cast<int>(view.nsub)) {
-                                ImGui::SetTooltip("sub=%d chan=%d w=%.1f\n%s",
-                                                  hover_sub, hover_chan,
-                                                  arch->weight(hover_sub, hover_chan),
-                                                  arch->weight(hover_sub, hover_chan) <= 0.0f
-                                                      ? "FLAGGED"
-                                                      : "active");
-
-                                // Left click: toggle flag
+                            const int hc = static_cast<int>(mouse.x + 0.5);
+                            const int hs = static_cast<int>(mouse.y + 0.5);
+                            if (hc >= 0 && hc < static_cast<int>(view.nchan) &&
+                                hs >= 0 && hs < static_cast<int>(view.nsub)) {
+                                ImGui::SetTooltip("sub=%d chan=%d\nw=%.1f %s",
+                                                  hs, hc,
+                                                  arch->weight(hs, hc),
+                                                  arch->weight(hs, hc) <= 0.0f
+                                                      ? "FLAGGED" : "active");
                                 if (ImGui::IsMouseClicked(0)) {
                                     push_undo();
-                                    const float cur =
-                                        arch->weight(hover_sub, hover_chan);
-                                    arch->weight(hover_sub, hover_chan) =
-                                        (cur > 0.0f) ? 0.0f : 1.0f;
+                                    const float cur = arch->weight(hs, hc);
+                                    arch->weight(hs, hc) = (cur > 0.0f) ? 0.0f : 1.0f;
                                     refresh_view(*arch, view);
-                                    status = arch->weight(hover_sub, hover_chan) <= 0.0f
-                                                 ? "Flagged (sub=" +
-                                                       std::to_string(hover_sub) +
-                                                       ", chan=" +
-                                                       std::to_string(hover_chan) + ")"
-                                                 : "Unflagged";
+                                    status = arch->weight(hs, hc) <= 0.0f
+                                                 ? "Flagged" : "Unflagged";
                                 }
                             }
                         }
