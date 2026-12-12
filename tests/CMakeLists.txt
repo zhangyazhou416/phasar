@@ -10,6 +10,7 @@ add_executable(phasar_unit_tests
     unit/test_ops.cpp
     unit/test_rfi.cpp
     unit/test_timing.cpp
+    unit/test_timing_fit.cpp
     unit/test_pol.cpp
     unit/test_calibrator.cpp
     golden/test_golden_pam.cpp
@@ -47,22 +48,37 @@ catch_discover_tests(phasar_unit_tests DISCOVERY_MODE PRE_TEST)
 
 # Python bindings smoke test (runs against the build tree via PYTHONPATH).
 # Skipped under sanitizers: an ASan-instrumented extension module cannot be
-# loaded by a plain (non-sanitized) Python interpreter.
+# loaded by a plain (non-sanitized) Python interpreter. Also skipped when the
+# interpreter lacks numpy — the smoke test exercises the zero-copy NumPy
+# views, which cannot run without it.
 if(PHASAR_BUILD_PYTHON AND NOT PHASAR_ENABLE_SANITIZERS)
     # The interpreter variable lives in the python/ subdirectory scope.
     find_package(Python3 COMPONENTS Interpreter REQUIRED)
-    add_test(
-        NAME python_bindings
-        COMMAND ${CMAKE_COMMAND} -E env
-            PYTHONPATH=${CMAKE_SOURCE_DIR}/python:${CMAKE_BINARY_DIR}/python:$ENV{PYTHONPATH}
-            ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/python/test_bindings.py
+    execute_process(
+        COMMAND ${Python3_EXECUTABLE} -c "import numpy"
+        RESULT_VARIABLE phasar_numpy_result
+        OUTPUT_QUIET ERROR_QUIET
     )
+    if(phasar_numpy_result EQUAL 0)
+        add_test(
+            NAME python_bindings
+            COMMAND ${CMAKE_COMMAND} -E env
+                PYTHONPATH=${CMAKE_SOURCE_DIR}/python:${CMAKE_BINARY_DIR}/python:$ENV{PYTHONPATH}
+                ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/python/test_bindings.py
+        )
+    else()
+        message(STATUS "numpy not available for ${Python3_EXECUTABLE} - skipping python_bindings test")
+    endif()
 endif()
 
-# Integration test: full CLI pipeline chain
+# Integration test: full CLI pipeline chain. The build tree is passed
+# explicitly so the script works for any -B directory (preset or CI layout).
 if(NOT PHASAR_ENABLE_SANITIZERS)
     add_test(
         NAME integration_pipeline
         COMMAND ${CMAKE_SOURCE_DIR}/tests/integration/test_pipeline.sh
+    )
+    set_tests_properties(integration_pipeline PROPERTIES
+        ENVIRONMENT "PHASAR_BUILD_DIR=${CMAKE_BINARY_DIR}"
     )
 endif()

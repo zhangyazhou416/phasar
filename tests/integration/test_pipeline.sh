@@ -2,10 +2,55 @@
 # End-to-end: PSRFITS → inspect → zap → process → toa → .tim
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-BUILD="${ROOT}/build/release"
+# Build tree location: ctest passes PHASAR_BUILD_DIR (the configured build
+# tree); the default matches a `cmake --preset release` checkout.
+BUILD="${PHASAR_BUILD_DIR:-${ROOT}/build/release}"
 BIN_DIR="${BUILD}/apps"
 TEST_DIR=$(mktemp -d)
 trap 'rm -rf "$TEST_DIR"' EXIT
+
+# Generator link inputs: static archives when present (BUILD_SHARED_LIBS=OFF,
+# the default), otherwise the shared libraries plus an rpath into the build
+# tree.
+LINK_INPUTS=()
+if [ -f "${BUILD}/src/io/libphasar_io.a" ]; then
+    LINK_INPUTS=("${BUILD}/src/io/libphasar_io.a"
+                 "${BUILD}/src/ops/libphasar_ops.a"
+                 "${BUILD}/src/core/libphasar_core.a")
+elif [ -f "${BUILD}/src/io/libphasar_io${CMAKE_SHARED_LIBRARY_SUFFIX:-.so}" ] ||
+     [ -f "${BUILD}/src/io/libphasar_io.dylib" ]; then
+    LINK_INPUTS=("-L${BUILD}/src/io" "-L${BUILD}/src/ops" "-L${BUILD}/src/core"
+                 "-lphasar_io" "-lphasar_ops" "-lphasar_core"
+                 "-Wl,-rpath,${BUILD}/src/io"
+                 "-Wl,-rpath,${BUILD}/src/ops"
+                 "-Wl,-rpath,${BUILD}/src/core")
+else
+    echo "phasar libraries not found under ${BUILD}" >&2
+    exit 1
+fi
+
+# Compiler: honour $CXX (set by the environment), fall back to g++/clang++.
+CXX_BIN="${CXX:-}"
+if [ -z "$CXX_BIN" ]; then
+    for candidate in g++ clang++ c++; do
+        if command -v "$candidate" >/dev/null 2>&1; then
+            CXX_BIN="$candidate"
+            break
+        fi
+    done
+fi
+
+# -fopenmp only when the compiler (and its runtime) actually support it —
+# Apple clang without libomp rejects the flag, and the phasar libraries are
+# built single-threaded in that case anyway.
+OMP_FLAG=""
+if echo 'int main(){return 0;}' | "$CXX_BIN" -fopenmp -x c++ - -o "$TEST_DIR/omp_probe" >/dev/null 2>&1; then
+    OMP_FLAG="-fopenmp"
+fi
+
+# CFITSIO flags from pkg-config when available (covers Homebrew's non-standard
+# include layout), else bare -lcfitsio from the default search path.
+CFITSIO_FLAGS="$(pkg-config --cflags --libs cfitsio 2>/dev/null || echo -lcfitsio)"
 
 # Generate synthetic PSRFITS via C++
 cat > "$TEST_DIR/gen.cpp" <<'CPPEOF'
@@ -54,11 +99,10 @@ int main(int argc, char** argv) {
 }
 CPPEOF
 
-g++ -std=c++17 "$TEST_DIR/gen.cpp" \
+"$CXX_BIN" -std=c++17 "$TEST_DIR/gen.cpp" \
   -I "$ROOT/include" \
-  "$BUILD/src/io/libphasar_io.a" "$BUILD/src/ops/libphasar_ops.a" "$BUILD/src/core/libphasar_core.a" \
-  -L/home/zhangyazhou/Pulsar/lib -Wl,-rpath,/home/zhangyazhou/Pulsar/lib \
-  -lcfitsio -fopenmp -lpthread -o "$TEST_DIR/gen"
+  "${LINK_INPUTS[@]}" \
+  $CFITSIO_FLAGS $OMP_FLAG -lpthread -o "$TEST_DIR/gen"
 "$TEST_DIR/gen" "$TEST_DIR/input.fits"
 
 # Step 2: inspect
