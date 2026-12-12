@@ -2,13 +2,14 @@
 // command set in a single PGPLOT window. All PGPLOT calls live in the thin
 // phasar::plot::Pg wrapper; this file is application logic only.
 //
-//   modes:   f = phase vs frequency (one subint)
-//            t = phase vs time      (one channel)
+//   modes:   f = phase vs frequency (one subint, all with 'a')
+//            t = phase vs time      (one channel, all with 'a')
 //            b = binzap             (channel-scrunched subint profile)
 //   mouse:   left click, then left click  = zoom to the selected rows
 //            left click, then right click = zap the range in between
 //            right click alone            = zap the item under the cursor
-//   keys:    r reset zoom, c centre pulse, d toggle dedispersion,
+//   keys:    a integrate all (freq: all subints, time: all channels),
+//            r reset zoom, c centre pulse, d toggle dedispersion,
 //            m mow the lawn (binzap mode), x prune the hedge (binzap mode,
 //            press twice to mark the phase/flux box), u undo last change,
 //            s save, p print the equivalent paz command, h help, q quit,
@@ -266,7 +267,11 @@ class PaziApp {
 
     // ---- helpers -----------------------------------------------------
     void rebuild_total();
-    void invalidate_total() { total_dirty_ = true; }
+    void rebuild_integrated_image();
+    void invalidate_total() {
+        total_dirty_ = true;
+        integrated_dirty_ = true;
+    }
     void reset_zoom();
     std::size_t median_half_window() const;
     std::vector<float> scrunched_profile(unsigned subint) const;
@@ -327,6 +332,14 @@ class PaziApp {
     std::vector<float> total_profile_;
     double total_snr_ = 0.0;
     bool total_dirty_ = true;
+
+    /// "Integrate all" view: freq mode shows the weighted mean over all
+    /// subints (channels x phase); time mode the mean over all channels
+    /// (subints x phase). Cached because it touches every cell.
+    bool integrate_all_ = false;
+    std::vector<float> integrated_image_;
+    bool integrated_dirty_ = true;
+    Mode integrated_mode_ = Mode::Freq;
 
     /// Last action, shown in the status line (so undo/save/mow are visible).
     std::string message_;
@@ -422,6 +435,79 @@ void PaziApp::rebuild_total() {
     total_dirty_ = false;
 }
 
+void PaziApp::rebuild_integrated_image() {
+    // Weighted mean over the non-displayed axis of the current view: all
+    // subints in freq mode, all channels in time mode. Each row is baseline
+    // subtracted exactly like the single-row views.
+    if (!integrated_dirty_ && integrated_mode_ == mode_) {
+        return;
+    }
+    const std::size_t nb = nbin();
+
+    if (mode_ == Mode::Freq) {
+        const std::size_t nch = nchan();
+        std::vector<double> sums(nch * nb, 0.0);
+        std::vector<double> weight_sum(nch, 0.0);
+        for (std::size_t is = 0; is < nsub(); ++is) {
+            for (std::size_t ic = 0; ic < nch; ++ic) {
+                const float w = archive_.weight(is, ic);
+                if (w <= 0.0f)
+                    continue;
+                double* row = &sums[ic * nb];
+                for (std::size_t ib = 0; ib < nb; ++ib) {
+                    row[ib] += static_cast<double>(w) * total_intensity_at(archive_, is, ic, ib);
+                }
+                weight_sum[ic] += static_cast<double>(w);
+            }
+        }
+        integrated_image_.assign(nch * nb, 0.0f);
+        for (std::size_t ic = 0; ic < nch; ++ic) {
+            float* row = &integrated_image_[ic * nb];
+            if (weight_sum[ic] > 0.0) {
+                for (std::size_t ib = 0; ib < nb; ++ib) {
+                    row[ib] = static_cast<float>(sums[ic * nb + ib] / weight_sum[ic]);
+                }
+            }
+            const auto base = ops::find_baseline(row, nb, kBaselineDutyCycle);
+            for (std::size_t ib = 0; ib < nb; ++ib) {
+                row[ib] -= static_cast<float>(base.mean);
+            }
+        }
+    } else if (mode_ == Mode::Time) {
+        const std::size_t ns = nsub();
+        std::vector<double> sums(ns * nb, 0.0);
+        std::vector<double> weight_sum(ns, 0.0);
+        for (std::size_t is = 0; is < ns; ++is) {
+            for (std::size_t ic = 0; ic < nchan(); ++ic) {
+                const float w = archive_.weight(is, ic);
+                if (w <= 0.0f)
+                    continue;
+                double* row = &sums[is * nb];
+                for (std::size_t ib = 0; ib < nb; ++ib) {
+                    row[ib] += static_cast<double>(w) * total_intensity_at(archive_, is, ic, ib);
+                }
+                weight_sum[is] += static_cast<double>(w);
+            }
+        }
+        integrated_image_.assign(ns * nb, 0.0f);
+        for (std::size_t is = 0; is < ns; ++is) {
+            float* row = &integrated_image_[is * nb];
+            if (weight_sum[is] > 0.0) {
+                for (std::size_t ib = 0; ib < nb; ++ib) {
+                    row[ib] = static_cast<float>(sums[is * nb + ib] / weight_sum[is]);
+                }
+            }
+            const auto base = ops::find_baseline(row, nb, kBaselineDutyCycle);
+            for (std::size_t ib = 0; ib < nb; ++ib) {
+                row[ib] -= static_cast<float>(base.mean);
+            }
+        }
+    }
+
+    integrated_mode_ = mode_;
+    integrated_dirty_ = false;
+}
+
 // ---------------------------------------------------------------------------
 // Drawing
 // ---------------------------------------------------------------------------
@@ -477,33 +563,34 @@ void PaziApp::draw_header() {
 }
 
 void PaziApp::draw_freq_image() {
-    // One subint: channels x phase. Zapped channels draw as flat zero rows.
+    // Channels x phase for one subint, or the weighted mean over all subints
+    // in the integrate-all view. Zapped channels draw as flat zero rows.
     const std::size_t nch = nchan();
     const std::size_t nb = nbin();
-    std::vector<float> image(nch * nb, 0.0f);
-    float vmin = 0.0f, vmax = 1.0f;
-    bool have_range = false;
+    std::vector<float> image;
+    if (integrate_all_) {
+        rebuild_integrated_image();
+        image = integrated_image_;
+    } else {
+        image.assign(nch * nb, 0.0f);
+        for (std::size_t ic = 0; ic < nch; ++ic) {
+            float* row = &image[ic * nb];
+            if (archive_.weight(view_index_, ic) > 0.0f) {
+                for (std::size_t ib = 0; ib < nb; ++ib) {
+                    row[ib] = total_intensity_at(archive_, view_index_, ic, ib);
+                }
+                const auto base = ops::find_baseline(row, nb, kBaselineDutyCycle);
+                for (std::size_t ib = 0; ib < nb; ++ib) {
+                    row[ib] -= static_cast<float>(base.mean);
+                }
+            }
+        }
+    }
 
-    for (std::size_t ic = 0; ic < nch; ++ic) {
-        float* row = &image[ic * nb];
-        if (archive_.weight(view_index_, ic) > 0.0f) {
-            for (std::size_t ib = 0; ib < nb; ++ib) {
-                row[ib] = total_intensity_at(archive_, view_index_, ic, ib);
-            }
-            const auto base = ops::find_baseline(row, nb, kBaselineDutyCycle);
-            for (std::size_t ib = 0; ib < nb; ++ib) {
-                row[ib] -= static_cast<float>(base.mean);
-            }
-        }
-        for (std::size_t ib = 0; ib < nb; ++ib) {
-            if (!have_range) {
-                vmin = vmax = row[ib];
-                have_range = true;
-            } else {
-                vmin = std::min(vmin, row[ib]);
-                vmax = std::max(vmax, row[ib]);
-            }
-        }
+    float vmin = image[0], vmax = image[0];
+    for (float value : image) {
+        vmin = std::min(vmin, value);
+        vmax = std::max(vmax, value);
     }
     if (vmax <= vmin)
         vmax = vmin + 1.0f;
@@ -579,33 +666,34 @@ void PaziApp::draw_frequency_axis(double vis_lo, double vis_hi) {
 }
 
 void PaziApp::draw_time_image() {
-    // One channel: subints x phase.
+    // Subints x phase for one channel, or the weighted mean over all
+    // channels in the integrate-all view.
     const std::size_t ns = nsub();
     const std::size_t nb = nbin();
-    std::vector<float> image(ns * nb, 0.0f);
-    float vmin = 0.0f, vmax = 1.0f;
-    bool have_range = false;
+    std::vector<float> image;
+    if (integrate_all_) {
+        rebuild_integrated_image();
+        image = integrated_image_;
+    } else {
+        image.assign(ns * nb, 0.0f);
+        for (std::size_t is = 0; is < ns; ++is) {
+            float* row = &image[is * nb];
+            if (archive_.weight(is, view_index_) > 0.0f) {
+                for (std::size_t ib = 0; ib < nb; ++ib) {
+                    row[ib] = total_intensity_at(archive_, is, view_index_, ib);
+                }
+                const auto base = ops::find_baseline(row, nb, kBaselineDutyCycle);
+                for (std::size_t ib = 0; ib < nb; ++ib) {
+                    row[ib] -= static_cast<float>(base.mean);
+                }
+            }
+        }
+    }
 
-    for (std::size_t is = 0; is < ns; ++is) {
-        float* row = &image[is * nb];
-        if (archive_.weight(is, view_index_) > 0.0f) {
-            for (std::size_t ib = 0; ib < nb; ++ib) {
-                row[ib] = total_intensity_at(archive_, is, view_index_, ib);
-            }
-            const auto base = ops::find_baseline(row, nb, kBaselineDutyCycle);
-            for (std::size_t ib = 0; ib < nb; ++ib) {
-                row[ib] -= static_cast<float>(base.mean);
-            }
-        }
-        for (std::size_t ib = 0; ib < nb; ++ib) {
-            if (!have_range) {
-                vmin = vmax = row[ib];
-                have_range = true;
-            } else {
-                vmin = std::min(vmin, row[ib]);
-                vmax = std::max(vmax, row[ib]);
-            }
-        }
+    float vmin = image[0], vmax = image[0];
+    for (float value : image) {
+        vmin = std::min(vmin, value);
+        vmax = std::max(vmax, value);
     }
     if (vmax <= vmin)
         vmax = vmin + 1.0f;
@@ -719,13 +807,23 @@ std::string PaziApp::status_text() const {
     const char* dedisp = dedispersed_applied_ ? " [dedisp]" : "";
     char buffer[256];
     if (mode_ == Mode::Freq) {
-        // Freq mode shows ONE subintegration (Y axis = channel).
-        std::snprintf(buffer, sizeof(buffer), "mode=freq subint %zu/%zu%s", view_index_, nsub() - 1,
-                      dedisp);
+        // Freq mode normally shows ONE subintegration (Y axis = channel);
+        // 'a' switches to the mean over all subints.
+        if (integrate_all_) {
+            std::snprintf(buffer, sizeof(buffer), "mode=freq all subints%s", dedisp);
+        } else {
+            std::snprintf(buffer, sizeof(buffer), "mode=freq subint %zu/%zu%s", view_index_,
+                          nsub() - 1, dedisp);
+        }
     } else if (mode_ == Mode::Time) {
-        // Time mode shows ONE frequency channel (Y axis = subint).
-        std::snprintf(buffer, sizeof(buffer), "mode=time chan %zu/%zu%s", view_index_, nchan() - 1,
-                      dedisp);
+        // Time mode normally shows ONE frequency channel (Y axis = subint);
+        // 'a' switches to the mean over all channels.
+        if (integrate_all_) {
+            std::snprintf(buffer, sizeof(buffer), "mode=time all chans%s", dedisp);
+        } else {
+            std::snprintf(buffer, sizeof(buffer), "mode=time chan %zu/%zu%s", view_index_,
+                          nchan() - 1, dedisp);
+        }
     } else {
         std::snprintf(buffer, sizeof(buffer), "mode=binzap subint %zu/%zu%s", view_index_,
                       nsub() - 1, dedisp);
@@ -797,6 +895,8 @@ void PaziApp::handle_key(char key, double x, double y) {
         break;
     case 'n':
     case 'N': {
+        // Stepping implies the single-row view.
+        integrate_all_ = false;
         const std::size_t limit = (mode_ == Mode::Time) ? nchan() : nsub();
         if (limit > 0) {
             view_index_ =
@@ -806,6 +906,17 @@ void PaziApp::handle_key(char key, double x, double y) {
         prune_pending_ = false;
         break;
     }
+    case 'a':
+    case 'A':
+        if (mode_ == Mode::BinZap) {
+            set_message("integrate-all applies to freq/time modes");
+        } else {
+            integrate_all_ = !integrate_all_;
+            set_message(integrate_all_ ? (mode_ == Mode::Freq ? "freq: all subints integrated"
+                                                              : "time: all channels integrated")
+                                       : "single-row view");
+        }
+        break;
     case 'r':
     case 'R':
         reset_zoom();
@@ -956,6 +1067,8 @@ void PaziApp::print_usage() const {
                 "  modes:                     'f' phase-vs-frequency, "
                 "'t' phase-vs-time, 'b' binzap\n"
                 "  next / previous view:      'n' / 'N'\n"
+                "  integrate all:             'a' (freq: all subints; "
+                "time: all channels)\n"
                 "  centre pulse:              'c'\n"
                 "  toggle dedispersion:       'd'\n"
                 "  zap:                       right click (or 'z')\n"
