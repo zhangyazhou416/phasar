@@ -719,14 +719,16 @@ std::string PaziApp::status_text() const {
     const char* dedisp = dedispersed_applied_ ? " [dedisp]" : "";
     char buffer[256];
     if (mode_ == Mode::Freq) {
-        std::snprintf(buffer, sizeof(buffer), "mode=freq %zu/%zu%s", view_index_, nchan() - 1,
+        // Freq mode shows ONE subintegration (Y axis = channel).
+        std::snprintf(buffer, sizeof(buffer), "mode=freq subint %zu/%zu%s", view_index_, nsub() - 1,
                       dedisp);
     } else if (mode_ == Mode::Time) {
-        std::snprintf(buffer, sizeof(buffer), "mode=time %zu/%zu%s", view_index_, nsub() - 1,
+        // Time mode shows ONE frequency channel (Y axis = subint).
+        std::snprintf(buffer, sizeof(buffer), "mode=time chan %zu/%zu%s", view_index_, nchan() - 1,
                       dedisp);
     } else {
-        std::snprintf(buffer, sizeof(buffer), "mode=binzap %zu/%zu%s", view_index_, nsub() - 1,
-                      dedisp);
+        std::snprintf(buffer, sizeof(buffer), "mode=binzap subint %zu/%zu%s", view_index_,
+                      nsub() - 1, dedisp);
     }
     std::string line = buffer;
     if (!message_.empty()) {
