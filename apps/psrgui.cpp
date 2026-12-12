@@ -317,9 +317,49 @@ int main(int argc, char** argv) {
         int  drag_start_chan  = 0;
         int  drag_end_sub     = 0;
         int  drag_end_chan    = 0;
+        // Single-subint / single-channel phase views (pazi PhaseVsFrequency
+        // and PhaseVsTime each display one slice, not an average).
+        std::size_t view_subint = 0;   // freq-phase: subint shown
+        std::size_t view_chan   = 0;   // time-phase: channel shown
+        // Phase-range (bin) zap selection on the phase panels.
+        bool binzap_selecting = false;
+        int  bz_panel  = 0;            // 1 = freq-phase, 2 = time-phase
+        int  bz_bin0   = 0;
+        int  bz_bin1   = 0;
+        int  bz_row0   = 0;
+        int  bz_row1   = 0;
         double      dm_preview  = 0.0;   // DM slider value for live preview
         bool        dm_dirty    = false;
         std::vector<float> dm_preview_profile;  // Profile at dm_preview
+
+        // pazi zap_bins semantics: replace phase bins [b0..b1] with each
+        // profile's own off-pulse baseline mean (NOT zero) over the given
+        // (subint, channel) rows and all polarizations.
+        auto zap_phase_bins = [&](int sub0, int sub1, int ch0, int ch1,
+                                  int bin0, int bin1) {
+            const int         npol_i = static_cast<int>(arch->npol());
+            const std::size_t nbin   = arch->nbin();
+            const int b_lo = std::max(0, bin0);
+            const int b_hi = std::min(bin1, static_cast<int>(nbin) - 1);
+            for (int is = sub0; is <= sub1; ++is) {
+                for (int ic = ch0; ic <= ch1; ++ic) {
+                    if (arch->weight(static_cast<std::size_t>(is),
+                                     static_cast<std::size_t>(ic)) <= 0.0f) {
+                        continue;
+                    }
+                    for (int ip = 0; ip < npol_i; ++ip) {
+                        float* prof = arch->profile_ptr(static_cast<std::size_t>(is),
+                                                        static_cast<std::size_t>(ip),
+                                                        static_cast<std::size_t>(ic));
+                        const auto  base = ops::find_baseline(prof, nbin, 0.15);
+                        const float fill = static_cast<float>(base.mean);
+                        for (int ib = b_lo; ib <= b_hi; ++ib) {
+                            prof[ib] = fill;
+                        }
+                    }
+                }
+            }
+        };
 
         // Re-derive the preview profile from the ORIGINAL archive + a trial DM.
         auto update_dm_preview = [&]() {
@@ -553,9 +593,31 @@ int main(int argc, char** argv) {
                 }
 
                 ImGui::Separator();
+                ImGui::Text("Phase Views");
+                if (view.nsub > 0 && view_subint >= view.nsub)
+                    view_subint = view.nsub - 1;
+                if (view.nchan > 0 && view_chan >= view.nchan)
+                    view_chan = view.nchan - 1;
+                {
+                    int vs = static_cast<int>(view_subint);
+                    if (ImGui::SliderInt("Subint##freq_view", &vs, 0,
+                                         static_cast<int>(view.nsub) - 1)) {
+                        view_subint = static_cast<std::size_t>(
+                            std::clamp(vs, 0, static_cast<int>(view.nsub) - 1));
+                    }
+                    int vc = static_cast<int>(view_chan);
+                    if (ImGui::SliderInt("Channel##time_view", &vc, 0,
+                                         static_cast<int>(view.nchan) - 1)) {
+                        view_chan = static_cast<std::size_t>(
+                            std::clamp(vc, 0, static_cast<int>(view.nchan) - 1));
+                    }
+                }
+
+                ImGui::Separator();
                 ImGui::Text("Controls:");
                 ImGui::BulletText("Freq-phase: double-click selects a channel");
                 ImGui::BulletText("Dyn spec: click toggles, drag flags a box");
+                ImGui::BulletText("Phase panels: drag zaps a phase range");
                 ImGui::BulletText("Ctrl+Z undo");
                 ImGui::BulletText("Menu bar for RFI/Ops");
 
@@ -593,65 +655,37 @@ int main(int argc, char** argv) {
                         ImPlot::EndPlot();
                     }
 
-                    // --- Panel 2: Frequency vs Phase heatmap (pazi-style) -------
-                    // [nchan rows, nbin cols] from subint 0 (or weighted mean).
+                    // --- Panel 2: Frequency vs Phase (single subint) ------------
+                    // pazi's PhaseVsFrequency displays ONE subint (selectable in
+                    // the sidebar), so per-bin noise is visible instead of an
+                    // average over all subintegrations.
                     if (ImPlot::BeginPlot("##freqphase")) {
-                        // Build the heatmap data: [nchan, nbin] row-major.
-                        // Row = channel, col = phase bin.
-                        // Use weighted mean across subintegrations for a stable view.
                         static std::vector<float> fp_data;
-                        fp_data.resize(view.nchan * view.nbin);
-                        // ImPlot::PlotHeatmap hardcodes reverse_y: data row 0
-                        // is drawn at the TOP of the plot, while the Y axis
-                        // labels increase upward. Store channel i in row
-                        // (nchan-1-i) so the image, the axis labels, and the
-                        // mouse->cell mapping all agree.
+                        fp_data.assign(view.nchan * view.nbin, 0.0f);
+                        // ImPlot draws heatmap row 0 at the TOP (reverse_y is
+                        // hardcoded), so store channel i in row (nchan-1-i).
                         const std::size_t fp_row_base = view.nchan - 1;
                         for (std::size_t ic = 0; ic < view.nchan; ++ic) {
                             const std::size_t fp_row = fp_row_base - ic;
-                            double wsum = 0.0;
-                            for (std::size_t ib = 0; ib < view.nbin; ++ib)
-                                fp_data[fp_row * view.nbin + ib] = 0.0f;
-                            for (std::size_t is = 0; is < view.nsub; ++is) {
-                                const float w = arch->weight(is, ic);
-                                if (w <= 0.0f) continue;
-                                for (std::size_t ib = 0; ib < view.nbin; ++ib)
-                                    fp_data[fp_row * view.nbin + ib] +=
-                                        w * total_intensity_at(*arch, is, ic, ib);
-                                wsum += static_cast<double>(w);
-                            }
-                            if (wsum > 0.0) {
-                                for (std::size_t ib = 0; ib < view.nbin; ++ib)
-                                    fp_data[fp_row * view.nbin + ib] =
-                                        static_cast<float>(fp_data[fp_row * view.nbin + ib] / wsum);
-                            }
-                            // Display-only baseline subtraction: real profiles
-                            // carry a large DC offset that would otherwise map
-                            // the flat off-pulse region onto the bright end of
-                            // the colormap and wash out the whole image (pazi
-                            // removes the baseline before scaling too).
                             float* row = &fp_data[fp_row * view.nbin];
-                            const auto base =
-                                ops::find_baseline(row, view.nbin, 0.15);
+                            if (arch->weight(view_subint, ic) <= 0.0f) {
+                                continue;  // zapped channel -> flat zero row (pazi)
+                            }
+                            for (std::size_t ib = 0; ib < view.nbin; ++ib)
+                                row[ib] = total_intensity_at(*arch, view_subint, ic, ib);
+                            // Display-only baseline removal (pazi RemoveBaseline::Each).
+                            const auto base = ops::find_baseline(row, view.nbin, 0.15);
                             for (std::size_t ib = 0; ib < view.nbin; ++ib)
                                 row[ib] -= static_cast<float>(base.mean);
                         }
 
-                        ImPlot::SetupAxes("Phase", "Channel",
-                                          0, 0);
+                        ImPlot::SetupAxes("Phase", "Channel", 0, 0);
                         ImPlot::SetupAxisLimits(ImAxis_X1, 0.0, 1.0, ImPlotCond_Always);
                         ImPlot::SetupAxisLimits(ImAxis_Y1, -0.5,
                                                 static_cast<double>(view.nchan) - 0.5,
                                                 ImPlotCond_Always);
-                        // PlotHeatmap defaults to bounds (0,0)-(1,1); with our
-                        // axis limits that shrinks the image into a 1x1 corner
-                        // sliver. Pass explicit bounds matching the axes:
-                        //   rows -> Y (channel): [-0.5, nchan-0.5]
-                        //   cols -> X (phase):   [0, 1]
-                        // pazi scaling: full min/max of the baseline-
-                        // subtracted image (No percentile clipping, no
-                        // zero anchoring) so the noise sits in the warm
-                        // orange midtones exactly as in PSRCHIVE.
+                        // pazi scaling: full min/max of the baseline-subtracted
+                        // image (zapped rows are zeros and participate too).
                         double fp_lo = 0.0, fp_hi = 1.0;
                         robust_color_range(fp_data, 0.0, 1.0, fp_lo, fp_hi);
                         ImPlot::PushColormap(afmhot);
@@ -664,53 +698,87 @@ int main(int argc, char** argv) {
                                                         static_cast<double>(view.nchan) - 0.5));
                         ImPlot::PopColormap();
 
-                        // Click-to-select: detect hover in plot area
-                        if (ImPlot::IsPlotHovered()) {
+                        // Interaction:
+                        //   double-click  -> select channel slice popup
+                        //   drag          -> zap a phase range (binzap)
+                        const int nbin_i  = static_cast<int>(view.nbin);
+                        const int nchan_i = static_cast<int>(view.nchan);
+                        if (ImPlot::IsPlotHovered() && !drag_selecting) {
                             ImPlotPoint mouse = ImPlot::GetPlotMousePos();
-                            const int hovered_chan = static_cast<int>(mouse.y + 0.5);
-                            if (hovered_chan >= 0 &&
-                                hovered_chan < static_cast<int>(view.nchan)) {
-                                // Double-click selects the channel
-                                if (ImGui::IsMouseDoubleClicked(0)) {
-                                    slice_chan = static_cast<std::size_t>(hovered_chan);
-                                    show_slice = true;
-                                    status = "Selected channel " +
-                                             std::to_string(slice_chan);
-                                }
+                            const int hb = std::clamp(
+                                static_cast<int>(mouse.x * static_cast<double>(nbin_i)),
+                                0, nbin_i - 1);
+                            const int hc = std::clamp(static_cast<int>(mouse.y + 0.5),
+                                                      0, nchan_i - 1);
+                            ImGui::SetTooltip("chan=%d bin=%d\n(subint %zu shown)",
+                                              hc, hb, view_subint);
+                            if (ImGui::IsMouseDoubleClicked(0)) {
+                                slice_chan = static_cast<std::size_t>(hc);
+                                show_slice = true;
+                                status = "Selected channel " + std::to_string(slice_chan);
+                            } else if (ImGui::IsMouseClicked(0)) {
+                                binzap_selecting = true;
+                                bz_panel = 1;
+                                bz_bin0 = bz_bin1 = hb;
+                                bz_row0 = bz_row1 = hc;
                             }
+                            if (binzap_selecting && bz_panel == 1 &&
+                                ImGui::IsMouseDown(0)) {
+                                bz_bin1 = hb;
+                                bz_row1 = hc;
+                            }
+                        }
+                        if (binzap_selecting && bz_panel == 1 &&
+                            ImGui::IsMouseReleased(0)) {
+                            binzap_selecting = false;
+                            const int b0 = std::min(bz_bin0, bz_bin1);
+                            const int b1 = std::max(bz_bin0, bz_bin1);
+                            const int r0 = std::min(bz_row0, bz_row1);
+                            const int r1 = std::max(bz_row0, bz_row1);
+                            if (b1 - b0 >= 1) {
+                                push_undo();
+                                zap_phase_bins(static_cast<int>(view_subint),
+                                               static_cast<int>(view_subint),
+                                               r0, r1, b0, b1);
+                                refresh_view(*arch, view);
+                                status = "Zapped bins " + std::to_string(b0) + "-" +
+                                         std::to_string(b1) + " (subint " +
+                                         std::to_string(view_subint) + ", " +
+                                         std::to_string(r1 - r0 + 1) + " chan)";
+                            }
+                        }
+                        if (binzap_selecting && bz_panel == 1) {
+                            ImDrawList* draw = ImPlot::GetPlotDrawList();
+                            ImPlot::PushPlotClipRect();
+                            const ImPlotPoint p0(
+                                static_cast<double>(std::min(bz_bin0, bz_bin1)) / nbin_i,
+                                std::min(bz_row0, bz_row1) - 0.5);
+                            const ImPlotPoint p1(
+                                static_cast<double>(std::max(bz_bin0, bz_bin1) + 1) / nbin_i,
+                                std::max(bz_row0, bz_row1) + 0.5);
+                            draw->AddRect(ImPlot::PlotToPixels(p0), ImPlot::PlotToPixels(p1),
+                                          IM_COL32(255, 255, 0, 220), 0.0f, 0, 2.0f);
+                            ImPlot::PopPlotClipRect();
                         }
                         ImPlot::EndPlot();
                     }
 
-                    // --- Panel 3: Time vs Phase heatmap (pazi-style) ------------
-                    // [nsub rows, nbin cols] from channel 0 (or weighted mean).
+                    // --- Panel 3: Time vs Phase (single channel) ----------------
+                    // pazi's PhaseVsTime displays ONE channel (selectable in the
+                    // sidebar).
                     if (ImPlot::BeginPlot("##timephase")) {
                         static std::vector<float> tp_data;
-                        tp_data.resize(view.nsub * view.nbin);
-                        // Same reverse_y row flip as the frequency-phase panel.
+                        tp_data.assign(view.nsub * view.nbin, 0.0f);
                         const std::size_t tp_row_base = view.nsub - 1;
                         for (std::size_t is = 0; is < view.nsub; ++is) {
                             const std::size_t tp_row = tp_row_base - is;
-                            double wsum = 0.0;
-                            for (std::size_t ib = 0; ib < view.nbin; ++ib)
-                                tp_data[tp_row * view.nbin + ib] = 0.0f;
-                            for (std::size_t ic = 0; ic < view.nchan; ++ic) {
-                                const float w = arch->weight(is, ic);
-                                if (w <= 0.0f) continue;
-                                for (std::size_t ib = 0; ib < view.nbin; ++ib)
-                                    tp_data[tp_row * view.nbin + ib] +=
-                                        w * total_intensity_at(*arch, is, ic, ib);
-                                wsum += static_cast<double>(w);
-                            }
-                            if (wsum > 0.0) {
-                                for (std::size_t ib = 0; ib < view.nbin; ++ib)
-                                    tp_data[tp_row * view.nbin + ib] =
-                                        static_cast<float>(tp_data[tp_row * view.nbin + ib] / wsum);
-                            }
-                            // Display-only baseline subtraction (see freq-phase).
                             float* row = &tp_data[tp_row * view.nbin];
-                            const auto base =
-                                ops::find_baseline(row, view.nbin, 0.15);
+                            if (arch->weight(is, view_chan) <= 0.0f) {
+                                continue;  // zapped subint -> flat zero row
+                            }
+                            for (std::size_t ib = 0; ib < view.nbin; ++ib)
+                                row[ib] = total_intensity_at(*arch, is, view_chan, ib);
+                            const auto base = ops::find_baseline(row, view.nbin, 0.15);
                             for (std::size_t ib = 0; ib < view.nbin; ++ib)
                                 row[ib] -= static_cast<float>(base.mean);
                         }
@@ -720,8 +788,6 @@ int main(int argc, char** argv) {
                         ImPlot::SetupAxisLimits(ImAxis_Y1, -0.5,
                                                 static_cast<double>(view.nsub) - 0.5,
                                                 ImPlotCond_Always);
-                        // Explicit bounds: rows -> Y (subint) [-0.5, nsub-0.5],
-                        // cols -> X (phase) [0, 1].
                         double tp_lo = 0.0, tp_hi = 1.0;
                         robust_color_range(tp_data, 0.0, 1.0, tp_lo, tp_hi);
                         ImPlot::PushColormap(afmhot);
@@ -733,6 +799,63 @@ int main(int argc, char** argv) {
                                             ImPlotPoint(1.0,
                                                         static_cast<double>(view.nsub) - 0.5));
                         ImPlot::PopColormap();
+
+                        // Drag: zap a phase range for the selected subint rows
+                        // (all channels, matching pazi's prune-the-hedge scope).
+                        const int nbin_i = static_cast<int>(view.nbin);
+                        const int nsub_i = static_cast<int>(view.nsub);
+                        if (ImPlot::IsPlotHovered() && !drag_selecting) {
+                            ImPlotPoint mouse = ImPlot::GetPlotMousePos();
+                            const int hb = std::clamp(
+                                static_cast<int>(mouse.x * static_cast<double>(nbin_i)),
+                                0, nbin_i - 1);
+                            const int hs = std::clamp(static_cast<int>(mouse.y + 0.5),
+                                                      0, nsub_i - 1);
+                            ImGui::SetTooltip("subint=%d bin=%d\n(channel %zu shown)",
+                                              hs, hb, view_chan);
+                            if (ImGui::IsMouseClicked(0)) {
+                                binzap_selecting = true;
+                                bz_panel = 2;
+                                bz_bin0 = bz_bin1 = hb;
+                                bz_row0 = bz_row1 = hs;
+                            }
+                            if (binzap_selecting && bz_panel == 2 &&
+                                ImGui::IsMouseDown(0)) {
+                                bz_bin1 = hb;
+                                bz_row1 = hs;
+                            }
+                        }
+                        if (binzap_selecting && bz_panel == 2 &&
+                            ImGui::IsMouseReleased(0)) {
+                            binzap_selecting = false;
+                            const int b0 = std::min(bz_bin0, bz_bin1);
+                            const int b1 = std::max(bz_bin0, bz_bin1);
+                            const int s0 = std::min(bz_row0, bz_row1);
+                            const int s1 = std::max(bz_row0, bz_row1);
+                            if (b1 - b0 >= 1) {
+                                push_undo();
+                                zap_phase_bins(s0, s1, 0,
+                                               static_cast<int>(view.nchan) - 1,
+                                               b0, b1);
+                                refresh_view(*arch, view);
+                                status = "Zapped bins " + std::to_string(b0) + "-" +
+                                         std::to_string(b1) + " (" +
+                                         std::to_string(s1 - s0 + 1) + " subint)";
+                            }
+                        }
+                        if (binzap_selecting && bz_panel == 2) {
+                            ImDrawList* draw = ImPlot::GetPlotDrawList();
+                            ImPlot::PushPlotClipRect();
+                            const ImPlotPoint p0(
+                                static_cast<double>(std::min(bz_bin0, bz_bin1)) / nbin_i,
+                                std::min(bz_row0, bz_row1) - 0.5);
+                            const ImPlotPoint p1(
+                                static_cast<double>(std::max(bz_bin0, bz_bin1) + 1) / nbin_i,
+                                std::max(bz_row0, bz_row1) + 0.5);
+                            draw->AddRect(ImPlot::PlotToPixels(p0), ImPlot::PlotToPixels(p1),
+                                          IM_COL32(255, 255, 0, 220), 0.0f, 0, 2.0f);
+                            ImPlot::PopPlotClipRect();
+                        }
                         ImPlot::EndPlot();
                     }
 
@@ -776,8 +899,12 @@ int main(int argc, char** argv) {
                                 }
                             }
                         }
+                        // Robust range: edited profiles can produce extreme
+                        // per-cell S/N outliers (near-zero local RMS), which
+                        // would otherwise crush the whole image; clip at
+                        // p0.5-p99.5 of the valid cells.
                         double ds_lo = 0.0, ds_hi = 1.0;
-                        robust_color_range(ds_valid, 0.0, 1.0, ds_lo, ds_hi);
+                        robust_color_range(ds_valid, 0.005, 0.995, ds_lo, ds_hi);
                         const float ds_flat = static_cast<float>(0.5 * (ds_lo + ds_hi));
                         for (std::size_t ic = 0; ic < view.nchan; ++ic) {
                             const std::size_t row = view.nchan - 1 - ic;
