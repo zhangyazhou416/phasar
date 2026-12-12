@@ -5,9 +5,11 @@
 namespace phasar {
 
 enum class PolState {
-    Coherence,     // AABBCRCI / native coherency products
-    Stokes,        // I, Q, U, V
-    Intensity,     // Total intensity (AA+BB or Stokes I)
+    Coherence,     // AABBCRCI / XXYYCRCI / LLRRCRCI
+    Stokes,        // STOKE (I, Q, U, V)
+    Intensity,     // INTEN / AA+BB (total intensity)
+    PPQQ,          // AABB / XXYY / LLRR (2-pol auto-correlations)
+    Invariant,     // INVAR (invariant interval)
     Uncalibrated,
 };
 
@@ -22,6 +24,8 @@ inline std::string_view to_string(PolState s) noexcept {
         case PolState::Coherence:    return "Coherence";
         case PolState::Stokes:       return "Stokes";
         case PolState::Intensity:    return "Intensity";
+        case PolState::PPQQ:         return "PPQQ";
+        case PolState::Invariant:    return "Invariant";
         case PolState::Uncalibrated: return "Uncalibrated";
     }
     return "Unknown";

@@ -31,11 +31,18 @@ public:
     /// Zero-initializes data, sets weights to 1.0, and resets metadata arrays to match shape.
     void resize(std::size_t nsub, std::size_t npol, std::size_t nchan, std::size_t nbin);
 
+    /// Resize metadata arrays while keeping the sample buffer unallocated (header-only inspection).
+    void resize_header_only(std::size_t nsub, std::size_t npol,
+                            std::size_t nchan, std::size_t nbin);
+
     std::size_t nsub()  const noexcept { return nsub_; }
     std::size_t npol()  const noexcept { return npol_; }
     std::size_t nchan() const noexcept { return nchan_; }
     std::size_t nbin()  const noexcept { return nbin_; }
     std::size_t total_samples() const noexcept { return data_.size(); }
+    bool        has_data() const noexcept {
+        return data_.size() == (nsub_ * npol_ * nchan_ * nbin_);
+    }
     bool        empty() const noexcept { return data_.empty(); }
 
     float*       raw_data() noexcept { return data_.data(); }

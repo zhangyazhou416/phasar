@@ -80,6 +80,64 @@ set_target_properties(phasar_core PROPERTIES
 )
 
 # ---------------------------------------------------------------------------
+# [L1] phasar_io — Codec registry + PSRFITS codec + HDU extension handlers
+# ---------------------------------------------------------------------------
+add_library(phasar_io
+    src/io/codec.cpp
+    src/io/psrfits_hdu_handlers.cpp
+    src/io/psrfits_codec.cpp
+)
+add_library(phasar::io ALIAS phasar_io)
+
+target_include_directories(phasar_io
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+
+target_link_libraries(phasar_io
+    PUBLIC
+        phasar::core
+    PRIVATE
+        CFITSIO::cfitsio
+        $<BUILD_INTERFACE:phasar_warnings>
+        $<BUILD_INTERFACE:phasar_internal_logging>
+)
+
+set_target_properties(phasar_io PROPERTIES
+    VERSION ${PROJECT_VERSION}
+    SOVERSION ${PROJECT_VERSION_MAJOR}
+    EXPORT_NAME io
+)
+
+# ---------------------------------------------------------------------------
+# [L4] phasar CLI — Unified command-line interface
+# ---------------------------------------------------------------------------
+add_executable(phasar_cli
+    apps/phasar_cli/main.cpp
+    apps/phasar_cli/cmd_inspect.cpp
+    apps/phasar_cli/cmd_edit.cpp
+)
+
+set_target_properties(phasar_cli PROPERTIES OUTPUT_NAME phasar)
+
+target_compile_definitions(phasar_cli PRIVATE
+    PHASAR_VERSION_STRING="${PROJECT_VERSION}"
+)
+
+target_link_libraries(phasar_cli
+    PRIVATE
+        phasar::io
+        phasar::core
+        $<BUILD_INTERFACE:phasar_cli11>
+        $<BUILD_INTERFACE:phasar_json>
+        $<BUILD_INTERFACE:phasar_warnings>
+        $<BUILD_INTERFACE:phasar_internal_logging>
+)
+
+# ---------------------------------------------------------------------------
 # Tests
 # ---------------------------------------------------------------------------
 if(PHASAR_BUILD_TESTS)
@@ -89,7 +147,7 @@ endif()
 # ---------------------------------------------------------------------------
 # Installation, CMake package config, pkg-config, and CPack
 # ---------------------------------------------------------------------------
-install(TARGETS phasar_core
+install(TARGETS phasar_core phasar_io phasar_cli
     EXPORT phasarTargets
     ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}" COMPONENT dev
     LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}" COMPONENT runtime
@@ -123,6 +181,7 @@ write_basic_package_version_file(
 install(FILES
     "${CMAKE_CURRENT_BINARY_DIR}/phasarConfig.cmake"
     "${CMAKE_CURRENT_BINARY_DIR}/phasarConfigVersion.cmake"
+    "${CMAKE_CURRENT_SOURCE_DIR}/cmake/FindCFITSIO.cmake"
     DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/phasar"
     COMPONENT dev
 )

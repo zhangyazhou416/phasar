@@ -6,6 +6,7 @@ includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
 Name: phasar
 Description: Modern C++17 pulsar folded-archive processing library
 Version: @PROJECT_VERSION@
-Libs: -L${libdir} -lphasar_core
+Requires.private: cfitsio
+Libs: -L${libdir} -lphasar_io -lphasar_core
 Libs.private: @PHASAR_PC_LIBS_PRIVATE@
 Cflags: -I${includedir}
