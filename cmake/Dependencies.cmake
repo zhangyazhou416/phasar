@@ -114,6 +114,16 @@ endif()
 # ---------------------------------------------------------------------------
 # 3c. Optional vendored C11 PGPLOT (third_party/pgplot) for phasar_plot
 # ---------------------------------------------------------------------------
+# 3d. Optional vendored Dear ImGui + ImPlot (third_party/gui) for phasar_gui
+if(PHASAR_WITH_GUI)
+    if(EXISTS "${PHASAR_THIRD_PARTY_DIR}/gui/imgui/imgui.h")
+        include(VendoredImGui)
+    else()
+        message(WARNING "PHASAR_WITH_GUI=ON but third_party/gui not found; disabling phasar_gui")
+        set(PHASAR_WITH_GUI OFF)
+    endif()
+endif()
+
 if(PHASAR_WITH_PGPLOT)
     if(EXISTS "${PHASAR_THIRD_PARTY_DIR}/pgplot/src/cpg/cpgplot.c")
         include(VendoredPGPLOT)
