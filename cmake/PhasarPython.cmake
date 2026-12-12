@@ -14,8 +14,8 @@ endif()
 define_property(
     GLOBAL
     PROPERTY PHASAR_PYTHON_VENDOR_DEPS
-    BRIEF_DOCS "JUE Python module dependencies"
-    FULL_DOCS "JUE Python module dependencies"
+    BRIEF_DOCS "Phasar Python module dependencies"
+    FULL_DOCS "Phasar Python module dependencies"
 )
 
 # #######################################################################
@@ -463,15 +463,15 @@ function(gen_py_propythonam_launcher)
     set(MULTI_ARGS PROGRAMS)
     cmake_parse_arguments(GEN_PY "" "${SINGLE_ARGS}" "${MULTI_ARGS}" ${ARGN})
 
-    foreach(GEN_PY_PROJUEAM ${GEN_PY_PROGRAMS})
-        message(STATUS "Creating install rules for ${GEN_PY_PROJUEAM}.sh")
+    foreach(GEN_PY_PROGRAM ${GEN_PY_PROGRAMS})
+        message(STATUS "Creating install rules for ${GEN_PY_PROGRAM}.sh")
         configure_file(
             ${CMAKE_SOURCE_DIR}/release/resources/py_launcher.sh.in
-            ${CMAKE_BINARY_DIR}/${GEN_PY_PROJUEAM}.sh
+            ${CMAKE_BINARY_DIR}/${GEN_PY_PROGRAM}.sh
             @ONLY
         )
         install(PROGRAMS
-            ${CMAKE_BINARY_DIR}/${GEN_PY_PROJUEAM}.sh
+            ${CMAKE_BINARY_DIR}/${GEN_PY_PROGRAM}.sh
             DESTINATION ${PHASAR_RUNTIME_DIR}
         )
     endforeach()
