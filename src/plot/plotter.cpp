@@ -195,7 +195,7 @@ void draw_polarization_plot(detail::PgplotCanvas& canvas, const Archive& view,
 
     // -- Top panel (72%–93%): Position Angle — leave 7% above for
     // the global title banner drawn at y=0.965.
-    canvas.set_viewport(0.12f, 0.95f, 0.72f, 0.93f);
+    canvas.set_viewport(0.15f, 0.95f, 0.72f, 0.93f);
     canvas.set_window(0.0f, 1.0f, pa_ymin, pa_ymax);
     canvas.draw_box("BCST", "BCNSTV");
     // Error bars: PSRCHIVE err1-style (terminal ticks + vertical stem).
@@ -229,25 +229,25 @@ void draw_polarization_plot(detail::PgplotCanvas& canvas, const Archive& view,
         }
         flush();
     }
-    canvas.draw_labels("", "P.A. (deg.)", banner);
+    canvas.draw_labels("", "P.A.", banner);
 
     // -- Mid panel (50%–72%): Cropped on-pulse flux -------------------
-    canvas.set_viewport(0.12f, 0.95f, 0.50f, 0.72f);
+    canvas.set_viewport(0.15f, 0.95f, 0.50f, 0.72f);
     canvas.set_window(0.0f, 1.0f, crop_ymin - crop_pad, crop_ymax + crop_pad);
     canvas.draw_box("BCST", "BCNSTV");
     canvas.draw_line(x.data(), sI.data(), nbin, 1, 1, 1);
     canvas.draw_line(x.data(), sL.data(), nbin, 2, 1, 2);
     canvas.draw_line(x.data(), sV.data(), nbin, 4, 1, 1);
-    canvas.draw_labels("", "Flux Den.", "");
+    canvas.draw_labels("", "", "");
 
     // -- Bottom panel (10%–50%): Full-range I/L/V ---------------------
-    canvas.set_viewport(0.12f, 0.95f, 0.10f, 0.50f);
+    canvas.set_viewport(0.15f, 0.95f, 0.10f, 0.50f);
     canvas.set_window(0.0f, 1.0f, full_ymin - full_pad, full_ymax + full_pad);
     canvas.draw_box("BCNST", "BCNSTV");
     canvas.draw_line(x.data(), sI.data(), nbin, 1, 2, 1);
     canvas.draw_line(x.data(), sL.data(), nbin, 2, 2, 2);
     canvas.draw_line(x.data(), sV.data(), nbin, 4, 2, 1);
-    canvas.draw_labels("Pulse Phase", "Flux (I=black, L=red, V=blue)", "");
+    canvas.draw_labels("Pulse Phase", "I          L         V", "");
 }
 
 void draw_freq_phase_panel(detail::PgplotCanvas& canvas, const Archive& view,
