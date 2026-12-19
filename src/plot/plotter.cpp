@@ -232,7 +232,7 @@ void draw_polarization_plot(detail::PgplotCanvas& canvas, const Archive& view,
     canvas.draw_labels("", "P.A. (deg.)", "Polarization");
 
     // -- Mid panel (50%–72%): Cropped on-pulse flux -------------------
-    canvas.set_viewport(0.15f, 0.95f, 0.52f, 0.68f);
+    canvas.set_viewport(0.15f, 0.95f, 0.48f, 0.64f);
     canvas.set_window(0.0f, 1.0f, crop_ymin - crop_pad, crop_ymax + crop_pad);
     canvas.draw_box("BCST", "BCNSTV");
     canvas.draw_line(x.data(), sI.data(), nbin, 1, 1, 1);
@@ -241,7 +241,7 @@ void draw_polarization_plot(detail::PgplotCanvas& canvas, const Archive& view,
     canvas.draw_labels("", "Flux Den.", "");
 
     // -- Bottom panel (10%–50%): Full-range I/L/V ---------------------
-    canvas.set_viewport(0.15f, 0.95f, 0.12f, 0.48f);
+    canvas.set_viewport(0.15f, 0.95f, 0.12f, 0.44f);
     canvas.set_window(0.0f, 1.0f, full_ymin - full_pad, full_ymax + full_pad);
     canvas.draw_box("BCNST", "BCNSTV");
     canvas.draw_line(x.data(), sI.data(), nbin, 1, 2, 1);
@@ -535,6 +535,11 @@ void render_archive(const Archive& arch, const PlotOptions& opt) {
     const std::string banner = opt.title.empty() ? default_banner(view) : opt.title;
 
     detail::PgplotCanvas canvas(device, opt.width_inches, opt.aspect, opt.dark_theme);
+    // Tiny metadata line at the very top of the canvas so it never
+    // overlaps with the plot panels.
+    if (!banner.empty()) {
+        canvas.draw_title_banner(banner);
+    }
     switch (opt.kind) {
         case PlotKind::Profile:
             draw_profile_panel(canvas, view, 0.12f, 0.95f, 0.12f, 0.88f, "");
