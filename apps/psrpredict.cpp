@@ -89,6 +89,7 @@ int main(int argc, char** argv) {
     double ref_freq = 0.0;
     double dut1 = 0.0;
     bool no_shapiro = false;
+    bool no_solar_wind = false;
     std::string clock_file;
     std::string format = "polyco";
     std::vector<double> xyz;
@@ -124,6 +125,8 @@ int main(int argc, char** argv) {
                    "Observatory clock correction table (MJD seconds; added to raw "
                    "timestamps to obtain UTC)");
     app.add_flag("--no-shapiro", no_shapiro, "Disable the solar-system Shapiro delay");
+    app.add_flag("--no-solar-wind", no_solar_wind,
+                 "Disable the spherical solar-wind delay (par NE_SW, default 4 cm^-3)");
     app.add_option("--freq-range", freq_range,
                    "Cheby FREQ_RANGE low,high in MHz (default: archive band edges)")
         ->expected(2);
@@ -195,6 +198,7 @@ int main(int argc, char** argv) {
         timing::TimingModelOptions model_options;
         model_options.dut1_seconds = dut1;
         model_options.include_shapiro = !no_shapiro;
+        model_options.include_solar_wind = !no_solar_wind;
         timing::ClockTable clock_table;
         if (!clock_file.empty()) {
             clock_table = timing::ClockTable::from_file(clock_file);

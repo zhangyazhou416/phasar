@@ -441,3 +441,351 @@ TEST_CASE("Proper motion and parallax enter the timing model", "[timing][predict
     CHECK(max_px_difference > 1e-4);
     CHECK(max_px_difference < 0.05);
 }
+
+TEST_CASE("parse_par reads DD binary, glitch and solar-wind parameters",
+          "[timing][predict]") {
+    const std::string dd_text =
+        "PSRJ J0000+0000\nRAJ 00:00:00\nDECJ 00:00:00\nF0 10.0\nPEPOCH 55000.0\n"
+        "BINARY DD\nA1 10.0\nPB 1.0\nECC 0.1\nOM 30.0\nT0 55000.0\n"
+        "OMDOT 0.5\nPBDOT 1e-12\nGAMMA 0.002\nM2 0.2\nSINI 0.8\n"
+        "A1DOT 1e-12\nEDOT -1e-15\nNE_SW 6.5\nSWM 0\n"
+        "GLEP_2 55020.0\nGLF0_2 3e-7\n"
+        "GLEP_1 55010.0\nGLPH_1 0.25\nGLF0_1 1e-6\nGLF1_1 1e-12\n"
+        "GLF2_1 1e-20\nGLF0D_1 2e-7\nGLTD_1 100.0\n"
+        "GLF0D2_1 3e-8\nGLTD2_1 10.0\nGLF0D3_1 4e-9\nGLTD3_1 1.0\n";
+    const ParFile par = parse_par(dd_text);
+    CHECK(par.binary == ParFile::Binary::DD);
+    CHECK(par.omdot_deg_per_yr == Catch::Approx(0.5));
+    CHECK(par.pbdot == Catch::Approx(1e-12));
+    CHECK(par.gamma_s == Catch::Approx(0.002));
+    CHECK(par.m2_solar == Catch::Approx(0.2));
+    CHECK(par.sini == Catch::Approx(0.8));
+    CHECK(par.a1dot == Catch::Approx(1e-12));
+    CHECK(par.edot_per_s == Catch::Approx(-1e-15));
+    CHECK(par.ne_sw_cm3 == Catch::Approx(6.5));
+    REQUIRE(par.glitches.size() == 2);
+    // Glitches are sorted by epoch regardless of par file order.
+    CHECK(par.glitches[0].epoch_mjd == Catch::Approx(55010.0));
+    CHECK(par.glitches[0].phase_turns == Catch::Approx(0.25));
+    CHECK(par.glitches[0].f0_hz == Catch::Approx(1e-6));
+    CHECK(par.glitches[0].f1_hz_per_s == Catch::Approx(1e-12));
+    CHECK(par.glitches[0].f2_hz_per_s2 == Catch::Approx(1e-20));
+    CHECK(par.glitches[0].f0d_hz == Catch::Approx(2e-7));
+    CHECK(par.glitches[0].td_days == Catch::Approx(100.0));
+    CHECK(par.glitches[0].f0d2_hz == Catch::Approx(3e-8));
+    CHECK(par.glitches[0].td2_days == Catch::Approx(10.0));
+    CHECK(par.glitches[0].f0d3_hz == Catch::Approx(4e-9));
+    CHECK(par.glitches[0].td3_days == Catch::Approx(1.0));
+    CHECK(par.glitches[1].epoch_mjd == Catch::Approx(55020.0));
+    CHECK(par.glitches[1].f0_hz == Catch::Approx(3e-7));
+}
+
+namespace {
+
+/// Arrival-time delay introduced by the binary model, measured in seconds
+/// as the phase difference between a model with the binary and otherwise
+/// identical isolated-pulsar model (F0 = 1e-4 Hz so a delay of tens of
+/// seconds stays far from a phase wrap).
+double binary_delay_seconds(const TimingModel& with_binary,
+                            const TimingModel& isolated,
+                            const MJD& epoch) {
+    const double phase_binary = with_binary.observed_phase_turns(epoch);
+    const double phase_isolated = isolated.observed_phase_turns(epoch);
+    // The binary delay is subtracted from the arrival time, so the phase with
+    // the binary is smaller by F0 * delay.
+    return (phase_isolated - phase_binary) / 1.0e-4;
+}
+
+/// Time elapsed since the binary reference epoch as seen by the binary
+/// model (the TDB arrival time after the Roemer/Shapiro step).
+double days_since_binary_epoch(const TimingModel& isolated, const MJD& epoch,
+                               double reference_mjd) {
+    const auto split = isolated.barycentric_tdb_split(epoch);
+    const double ref_day = std::floor(reference_mjd);
+    const double ref_frac = reference_mjd - ref_day;
+    return (static_cast<double>(split.first) - ref_day) + (split.second - ref_frac);
+}
+
+} // namespace
+
+TEST_CASE("DD binary model matches the Damour-Deruelle delay equations",
+          "[timing][predict]") {
+    const auto ephemeris =
+        JplEphemeris::from_file(std::string(PHASAR_EPHEMERIS_DIR) + "/de421.bsp");
+    const ObservatorySite site = site_by_name("NANSHAN");
+    const MJD epoch = MJD::from_double_days(55001.3);
+    const std::string base =
+        "PSRJ J0000+0000\nRAJ 19:32:00\nDECJ +10:59:00\nF0 1.0e-4\nPEPOCH 55000.0\n";
+
+    // Isolated reference model with the same spin/astrometry.
+    const TimingModel isolated(parse_par(base), site, *ephemeris);
+
+    // Circular orbit with omega = 0: analytic DD delay is
+    // x sinE [1 - an x cosE + (an x)^2 (cos^2 E - 0.5 sin^2 E)].
+    const std::string circular_text =
+        base + "BINARY DD\nA1 10.0\nPB 1.0\nECC 0.0\nOM 0.0\nT0 55000.5\n";
+    const ParFile circular_par = parse_par(circular_text);
+    const TimingModel circular(circular_par, site, *ephemeris);
+    const double dt_days = days_since_binary_epoch(isolated, epoch, circular_par.t0_mjd);
+    const double pb_seconds = circular_par.pb_days * 86400.0;
+    const double an = 2.0 * M_PI / pb_seconds;
+    const double e_angle = 2.0 * M_PI * dt_days / circular_par.pb_days;
+    const double x = circular_par.a1_lt_s;
+    const double sin_e = std::sin(e_angle);
+    const double cos_e = std::cos(e_angle);
+    const double expected_circular =
+        x * sin_e *
+        (1.0 - an * x * cos_e +
+         an * an * x * x * (cos_e * cos_e - 0.5 * sin_e * sin_e));
+    CHECK(binary_delay_seconds(circular, isolated, epoch) ==
+          Catch::Approx(expected_circular).margin(1e-8));
+
+    // GAMMA adds to the projected semi-major axis for omega = 0:
+    // beta_gamma = x + gamma.
+    const std::string gamma_text =
+        base + "BINARY DD\nA1 10.0\nPB 1.0\nECC 0.0\nOM 0.0\nT0 55000.5\n"
+               "GAMMA 0.003\n";
+    const ParFile gamma_par = parse_par(gamma_text);
+    const TimingModel gamma_model(gamma_par, site, *ephemeris);
+    const double x_gamma = x + gamma_par.gamma_s;
+    const double expected_gamma =
+        x_gamma * sin_e *
+        (1.0 - an * x_gamma * cos_e +
+         an * an * x_gamma * x_gamma * (cos_e * cos_e - 0.5 * sin_e * sin_e));
+    CHECK(binary_delay_seconds(gamma_model, isolated, epoch) ==
+          Catch::Approx(expected_gamma).margin(1e-8));
+
+    // M2/SINI only add the companion Shapiro term
+    // ds = -2 (GM_sun / c^3) M2 ln(1 - SINI sinE) to the circular delay.
+    const std::string shapiro_text =
+        base + "BINARY DD\nA1 10.0\nPB 1.0\nECC 0.0\nOM 0.0\nT0 55000.5\n"
+               "M2 0.2\nSINI 0.8\n";
+    const ParFile shapiro_par = parse_par(shapiro_text);
+    const TimingModel shapiro_model(shapiro_par, site, *ephemeris);
+    const double shapiro_extra =
+        binary_delay_seconds(shapiro_model, isolated, epoch) -
+        binary_delay_seconds(circular, isolated, epoch);
+    const double gm_sun_over_c3 = 4.925490947e-6;
+    const double expected_ds =
+        -2.0 * 0.2 * gm_sun_over_c3 * std::log(1.0 - 0.8 * sin_e);
+    CHECK(shapiro_extra == Catch::Approx(expected_ds).margin(1e-8));
+
+    // Every post-Keplerian secular parameter must leave a measurable
+    // imprint on an eccentric DD orbit.
+    const std::string eccentric_text =
+        base + "BINARY DD\nA1 10.0\nPB 2.0\nECC 0.2\nOM 30.0\nT0 55000.0\n";
+    const MJD eccentric_epoch = MJD::from_double_days(55000.8);
+    const TimingModel eccentric(parse_par(eccentric_text), site, *ephemeris);
+    const double baseline = binary_delay_seconds(eccentric, isolated, eccentric_epoch);
+    auto check_perturbs = [&](const std::string& extra) {
+        const TimingModel model(parse_par(eccentric_text + extra), site, *ephemeris);
+        const double changed = binary_delay_seconds(model, isolated, eccentric_epoch);
+        INFO("parameter line: " << extra);
+        CHECK(std::fabs(changed - baseline) > 1e-7);
+        CHECK(std::fabs(changed - baseline) < 1.0);
+    };
+    check_perturbs("GAMMA 0.002\n");
+    check_perturbs("OMDOT 1.0\n");
+    check_perturbs("PBDOT 1.0e-4\n");
+    check_perturbs("A1DOT 1.0e-8\n");
+    check_perturbs("EDOT 1.0e-9\n");
+    check_perturbs("M2 0.2\nSINI 0.8\n");
+}
+
+TEST_CASE("ELL1 and ELL1H binary models match their Laplace/harmonic delays",
+          "[timing][predict]") {
+    const auto ephemeris =
+        JplEphemeris::from_file(std::string(PHASAR_EPHEMERIS_DIR) + "/de421.bsp");
+    const ObservatorySite site = site_by_name("NANSHAN");
+    const std::string base =
+        "PSRJ J0000+0000\nRAJ 19:32:00\nDECJ +10:59:00\nF0 1.0e-4\nPEPOCH 55000.0\n";
+    const MJD epoch = MJD::from_double_days(55001.3);
+    const TimingModel isolated(parse_par(base), site, *ephemeris);
+
+    const std::string ell1_text =
+        base + "BINARY ELL1\nA1 5.0\nPB 0.7\nTASC 55000.2\n"
+               "EPS1 1.0e-3\nEPS2 2.0e-3\n";
+    const ParFile ell1_par = parse_par(ell1_text);
+    const TimingModel ell1(ell1_par, site, *ephemeris);
+    const double dt_days = days_since_binary_epoch(isolated, epoch, ell1_par.tasc_mjd);
+    const double pb_seconds = ell1_par.pb_days * 86400.0;
+    const double an = 2.0 * M_PI / pb_seconds;
+    const double phase = 2.0 * M_PI * std::fmod(dt_days, ell1_par.pb_days) / ell1_par.pb_days;
+    const double x = ell1_par.a1_lt_s;
+    const double e1 = ell1_par.eps1;
+    const double e2 = ell1_par.eps2;
+    const double dre =
+        x * (std::sin(phase) -
+             0.5 * (e1 * std::cos(2.0 * phase) - e2 * std::sin(2.0 * phase)));
+    const double drep = x * std::cos(phase);
+    const double drepp = -x * std::sin(phase);
+    const double expected_ell1 =
+        dre * (1.0 - an * drep + (an * drep) * (an * drep) +
+               0.5 * an * an * dre * drepp);
+    CHECK(binary_delay_seconds(ell1, isolated, epoch) ==
+          Catch::Approx(expected_ell1).margin(1e-8));
+
+    // ELL1 Shapiro delay (M2/SINI) is additive and does not alter the
+    // Roemer term.
+    const TimingModel ell1_shapiro(
+        parse_par(ell1_text + "M2 0.2\nSINI 0.8\n"), site, *ephemeris);
+    const double shapiro_extra =
+        binary_delay_seconds(ell1_shapiro, isolated, epoch) -
+        binary_delay_seconds(ell1, isolated, epoch);
+    const double gm_sun_over_c3 = 4.925490947e-6;
+    const double expected_shapiro =
+        -2.0 * 0.2 * gm_sun_over_c3 * std::log(1.0 - 0.8 * std::sin(phase));
+    CHECK(shapiro_extra == Catch::Approx(expected_shapiro).margin(1e-8));
+}
+
+TEST_CASE("ELL1H harmonic Shapiro modes match Freire & Wex formulas",
+          "[timing][predict]") {
+    const auto ephemeris =
+        JplEphemeris::from_file(std::string(PHASAR_EPHEMERIS_DIR) + "/de421.bsp");
+    const ObservatorySite site = site_by_name("NANSHAN");
+    const std::string base =
+        "PSRJ J0000+0000\nRAJ 19:32:00\nDECJ +10:59:00\nF0 1.0e-4\nPEPOCH 55000.0\n";
+    const MJD epoch = MJD::from_double_days(55001.3);
+    const TimingModel isolated(parse_par(base), site, *ephemeris);
+
+    const std::string ell1_text =
+        base + "BINARY ELL1\nA1 5.0\nPB 0.7\nTASC 55000.2\n"
+               "EPS1 1.0e-3\nEPS2 2.0e-3\n";
+    const ParFile ell1_par = parse_par(ell1_text);
+    const TimingModel ell1(ell1_par, site, *ephemeris);
+    const double dt_days = days_since_binary_epoch(isolated, epoch, 55000.2);
+    const double phase =
+        2.0 * M_PI * std::fmod(dt_days, 0.7) / 0.7;
+    const double base_delay = binary_delay_seconds(ell1, isolated, epoch);
+
+    auto harmonic_extra = [&](const std::string& binary_lines) {
+        const ParFile par = parse_par(base + binary_lines);
+        REQUIRE(par.binary == ParFile::Binary::ELL1H);
+        const TimingModel model(par, site, *ephemeris);
+        return binary_delay_seconds(model, isolated, epoch) - base_delay;
+    };
+
+    const std::string kepler =
+        "BINARY ELL1H\nA1 5.0\nPB 0.7\nTASC 55000.2\n"
+        "EPS1 1.0e-3\nEPS2 2.0e-3\n";
+    const double h3 = 1.0e-6;
+    const double h4 = 2.0e-7;
+
+    // Mode 0: only H3.
+    CHECK(harmonic_extra(kepler + "H3 1.0e-6\n") ==
+          Catch::Approx(-(4.0 / 3.0) * h3 * std::sin(3.0 * phase)).margin(1e-9));
+
+    // Mode 1: H3 + STIG.
+    const double stig = 0.5;
+    const double sigma = stig;
+    const double brace = 1.0 + sigma * sigma - 2.0 * sigma * std::sin(phase);
+    const double log_harmonic =
+        std::log(brace) + 2.0 * sigma * std::sin(phase) -
+        sigma * sigma * std::cos(2.0 * phase);
+    const double expected_mode1 = -2.0 * (h3 / (sigma * sigma * sigma)) * log_harmonic;
+    CHECK(harmonic_extra(kepler + "H3 1.0e-6\nSTIG 0.5\n") ==
+          Catch::Approx(expected_mode1).margin(1e-9));
+
+    // Mode 2: H3 + H4.
+    const double expected_mode2 =
+        -(4.0 / 3.0) * h3 * std::sin(3.0 * phase) + h4 * std::cos(4.0 * phase);
+    CHECK(harmonic_extra(kepler + "H3 1.0e-6\nH4 2.0e-7\n") ==
+          Catch::Approx(expected_mode2).margin(1e-9));
+
+    // Mode 3: H3 + H4 + NHARM=6 adds the 5th and 6th harmonics.
+    const double s = h4 / h3;
+    const double series =
+        s * std::sin(5.0 * phase) / 5.0 -
+        (s * s / 6.0) * std::cos(6.0 * phase);
+    const double expected_mode3 = expected_mode2 + 4.0 * h4 * series;
+    CHECK(harmonic_extra(kepler + "H3 1.0e-6\nH4 2.0e-7\nNHARM 6\n") ==
+          Catch::Approx(expected_mode3).margin(1e-9));
+}
+
+TEST_CASE("Glitch parameters add the tempo2 polynomial and exponential phase terms",
+          "[timing][predict]") {
+    const auto ephemeris =
+        JplEphemeris::from_file(std::string(PHASAR_EPHEMERIS_DIR) + "/de421.bsp");
+    const ObservatorySite site = site_by_name("NANSHAN");
+    const std::string plain_text =
+        "PSRJ J0000+0000\nRAJ 19:32:00\nDECJ +10:59:00\nF0 10.0\n"
+        "PEPOCH 55000.0\nNE_SW 0.0\n";
+    const std::string glitch_text =
+        plain_text +
+        "GLEP_1 55010.5\nGLPH_1 0.25\nGLF0_1 1.0e-5\nGLF1_1 2.0e-12\n"
+        "GLF2_1 3.0e-20\nGLF0D_1 4.0e-6\nGLTD_1 100.0\n"
+        "GLF0D2_1 5.0e-7\nGLTD2_1 10.0\nGLF0D3_1 6.0e-8\nGLTD3_1 1.0\n";
+    const TimingModel plain(parse_par(plain_text), site, *ephemeris);
+    const TimingModel glitched(parse_par(glitch_text), site, *ephemeris);
+
+    // Before the glitch epoch the phase is unchanged.
+    const MJD before = MJD::from_double_days(55009.0);
+    CHECK(std::fabs(wrapped(glitched.observed_phase_turns(before) -
+                            plain.observed_phase_turns(before))) < 1e-8);
+
+    // After the glitch the added phase is the tempo2 expression evaluated
+    // at the elapsed barycentric time since the glitch epoch.
+    const MJD after = MJD::from_double_days(55020.0);
+    const auto split = plain.barycentric_tdb_split(after);
+    const double seconds_since_pepoch =
+        (static_cast<double>(split.first) - 55000.0) * 86400.0 +
+        split.second * 86400.0;
+    const double dt = seconds_since_pepoch - (55010.5 - 55000.0) * 86400.0;
+    double expected = 0.25 + 1.0e-5 * dt + 0.5 * 2.0e-12 * dt * dt +
+                      (1.0 / 6.0) * 3.0e-20 * dt * dt * dt;
+    auto decay_term = [&](double amplitude_hz, double tau_days) {
+        const double tau_seconds = tau_days * 86400.0;
+        return amplitude_hz * tau_seconds * (1.0 - std::exp(-dt / tau_seconds));
+    };
+    expected += decay_term(4.0e-6, 100.0) + decay_term(5.0e-7, 10.0) +
+                decay_term(6.0e-8, 1.0);
+    const double difference =
+        glitched.observed_phase_turns(after) - plain.observed_phase_turns(after);
+    CHECK(std::fabs(wrapped(difference - expected)) < 1e-7);
+}
+
+TEST_CASE("Spherical solar wind delay scales with NE_SW and 1/f^2",
+          "[timing][predict]") {
+    const auto ephemeris =
+        JplEphemeris::from_file(std::string(PHASAR_EPHEMERIS_DIR) + "/de421.bsp");
+    const ObservatorySite site = site_by_name("NANSHAN");
+    const MJD epoch = MJD::from_double_days(55000.1);
+    auto make_model = [&](double ne_sw) {
+        char text[256];
+        std::snprintf(text, sizeof(text),
+                      "PSRJ J0000+0000\nRAJ 19:32:00\nDECJ +10:59:00\nF0 1.0\n"
+                      "PEPOCH 55000.0\nDM 0.0\nNE_SW %.6f\n",
+                      ne_sw);
+        return TimingModel(parse_par(text), site, *ephemeris);
+    };
+    const TimingModel no_wind = make_model(0.0);
+    const TimingModel half_wind = make_model(50.0);
+    const TimingModel full_wind = make_model(100.0);
+
+    auto phase_difference = [&](const TimingModel& a, double freq_mhz) {
+        return wrapped(a.observed_phase_turns(epoch, freq_mhz) -
+                       no_wind.observed_phase_turns(epoch, freq_mhz));
+    };
+    // The extra delay lowers the observed phase (pulse arrives later).
+    const double diff_1400 = phase_difference(full_wind, 1400.0);
+    const double diff_700 = phase_difference(full_wind, 700.0);
+    const double half_1400 = phase_difference(half_wind, 1400.0);
+    CHECK(diff_1400 < 0.0);
+    CHECK(std::fabs(diff_1400) > 1e-8);
+    CHECK(std::fabs(diff_1400) < 0.01);
+    CHECK(diff_1400 == Catch::Approx(2.0 * half_1400).margin(1e-9));
+    CHECK(diff_700 == Catch::Approx(4.0 * diff_1400).margin(1e-9));
+
+    // At infinite frequency (freq_mhz = 0) the solar wind has no effect, and
+    // include_solar_wind = false disables it at finite frequency too.
+    CHECK(std::fabs(wrapped(full_wind.observed_phase_turns(epoch) -
+                            no_wind.observed_phase_turns(epoch))) < 1e-12);
+    TimingModelOptions disabled;
+    disabled.include_solar_wind = false;
+    const TimingModel wind_off(
+        parse_par("PSRJ J0000+0000\nRAJ 19:32:00\nDECJ +10:59:00\nF0 1.0\n"
+                  "PEPOCH 55000.0\nDM 0.0\nNE_SW 100.0\n"),
+        site, *ephemeris, disabled);
+    CHECK(std::fabs(wrapped(wind_off.observed_phase_turns(epoch, 1400.0) -
+                            no_wind.observed_phase_turns(epoch, 1400.0))) < 1e-12);
+}

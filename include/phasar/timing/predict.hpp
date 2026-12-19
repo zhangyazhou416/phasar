@@ -55,6 +55,7 @@ struct TimingModelOptions {
     double dut1_seconds = 0.0;          ///< UT1 - UTC (used by sidereal time)
     const ClockTable* clock = nullptr;  ///< Raw observatory clock -> UTC
     bool include_shapiro = true;        ///< Solar-system Shapiro delay
+    bool include_solar_wind = true;     ///< Spherical solar wind delay (NE_SW)
     bool apply_proper_motion = true;    ///< PMRA/PMDEC about POSEPOCH
     bool apply_parallax = true;         ///< PX annual timing parallax
 };
@@ -71,8 +72,13 @@ struct TimingModelOptions {
 ///     parallax (PX) in the pulsar direction;
 ///   - the solar-system Shapiro delay (Sun position from the SPK);
 ///   - the dispersion delay at the requested observing frequency when one
-///     is supplied (tempo2's DM convention, 1/(2.41e-4) s MHz^2 pc^-1 cm^3);
-///   - the Keplerian binary delay (BT or ELL1).
+///     is supplied (tempo2's DM convention, 1/(2.41e-4) s MHz^2 pc^-1 cm^3)
+///     plus the spherical solar-wind delay (NE_SW, cm^-3 at 1 AU);
+///   - glitch phase terms (GLEP_n / GLPH_n / GLF0_n / GLF1_n / GLF2_n and
+///     the GLF0D/GLTD exponential family);
+///   - the binary delay: BT, ELL1/ELL1H (Laplace parameters, harmonic
+///     Shapiro delay) or Damour-Deruelle DD (including OMDOT,
+///     PBDOT, GAMMA, A1DOT, EDOT, M2/SINI Shapiro delay).
 class TimingModel {
   public:
     TimingModel(ParFile par, ObservatorySite site, const JplEphemeris& ephemeris,
