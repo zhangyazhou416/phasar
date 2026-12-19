@@ -119,6 +119,8 @@ cpack -G TXZ   # Portable tarball
 
 ## CLI Quick Start
 
+> Full operations manual: [docs/COMMANDS.md](docs/COMMANDS.md) — all 25 commands with detailed options and examples.
+
 Standalone `psr*` executables (`apps/psr*.cpp` maps 1:1 to `bin/psr*`):
 
 | Executable | Replaces | Description |

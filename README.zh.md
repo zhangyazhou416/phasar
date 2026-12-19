@@ -116,6 +116,8 @@ cpack -G TXZ   # 便携压缩包
 
 ## 命令行快速上手
 
+> 完整操作手册（中文）见 [docs/COMMANDS.zh.md](docs/COMMANDS.zh.md)，涵盖全部 25 个命令的详细选项与示例。
+
 独立 `psr*` 可执行程序（`apps/psr*.cpp` 与 `bin/psr*` 一一对应）：
 
 | 可执行程序 | 对标 PSRCHIVE 旧工具 | 核心功能 |
