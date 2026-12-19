@@ -29,11 +29,13 @@ struct MtmOptions {
 struct MtmResult {
     double shift_turns        = 0.0;    // phase shift (pos = later)
     double shift_error_turns  = 0.0;    // 1-sigma formal error
-    double scale_i            = 1.0;    // Stokes I amplitude ratio (real)
+    double scale_i            = 1.0;    // I amplitude ratio (real)
     double scale_i_error      = 0.0;
-    double scale_l            = 1.0;    // linear-pol amplitude ratio |s_P|
+    double scale_q            = 0.0;    // Q→I coupling (from diff. gain)
+    double scale_q_error      = 0.0;
+    double scale_l            = 1.0;    // |s_P| — linear-pol amplitude
     double scale_l_error      = 0.0;
-    double diff_phase_deg     = 0.0;    // arg(s_P) in degrees (+ = U leads Q)
+    double diff_phase_deg     = 0.0;    // arg(s_P) in degrees
     double reduced_chisq      = 0.0;
     std::size_t harmonics_used = 0;
 };
