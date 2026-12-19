@@ -7,6 +7,7 @@ add_library(phasar_ops
     scrunch.cpp
     baseline.cpp
     dm_search.cpp
+    smooth.cpp
     combine.cpp
     pipeline.cpp
 )

@@ -124,6 +124,7 @@ cpack -G TXZ   # 便携压缩包
 | `psredit` | `psredit` | 修改元数据与状态（`dm`/`rm`/`name`/`freq`/`bw`/`state`/`scale` 等） |
 | `psrprocess` | `pam`, `psrsh` | 消色散、时/频/偏振/相位压缩（`-D -F -T -p -b`）、基线扣除、JSON 管线 |
 | `psrzap` | `paz`, `psrzap` | 自动（`--median`/`--iqr`/`--sum-threshold`）与手动 RFI 屏蔽 |
+| `psrsmooth` | `psrsmooth` | 轮廓平滑降噪：自适应傅里叶（sinc）砖墙滤波（高频噪声带估计噪声功率的最小均方误差截断）、高斯核或方波核，可选归一化，`-H` 输出谐波数 |
 | `psrmerge` / `psrsplit` | `psradd`, `psrsplit` | 按时间或频率维度拼接与切分档案 |
 | `psrtoa` | `pat` | 傅里叶域（Taylor 1992）测时，内置纯 C++ Polyco / tempo2 切比雪夫相位预测器 |
 | `psrfit` | `tempo` 拟合步骤 | 对 TOA 做加权高斯-牛顿拟合（offset / F0 / F1 / DM，支持档案或 `.tim` 输入），带 σ 裁剪与 `.par` 输出 |

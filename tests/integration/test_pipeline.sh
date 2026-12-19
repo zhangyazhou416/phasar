@@ -178,4 +178,12 @@ CPPEOF
 "$TEST_DIR/verify_predictor" "$TEST_DIR/withpred.ar" | grep -q "polyco row"
 echo "  predict apply: OK"
 
+# Step 8: psrsmooth (adaptive Fourier-domain denoising)
+"$BIN_DIR/psrsmooth" -q "$TEST_DIR/clean.ar" -o "$TEST_DIR/smooth.ar"
+[ -f "$TEST_DIR/smooth.ar" ]
+"$BIN_DIR/psrinspect" -q "$TEST_DIR/smooth.ar" | grep -q "J0437-4715"
+"$BIN_DIR/psrsmooth" -q "$TEST_DIR/clean.ar" -H > "$TEST_DIR/harmonics.txt"
+[ -s "$TEST_DIR/harmonics.txt" ]
+echo "  smooth: OK"
+
 echo "INTEGRATION PASSED"

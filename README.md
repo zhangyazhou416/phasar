@@ -127,6 +127,7 @@ Standalone `psr*` executables (`apps/psr*.cpp` maps 1:1 to `bin/psr*`):
 | `psredit` | `psredit` | Edit metadata fields (`dm`, `rm`, `name`, `freq`, `bw`, `state`, `scale`, ...) |
 | `psrprocess` | `pam`, `psrsh` | Dedisperse, scrunch (`-D -F -T -p -b`), baseline removal, JSON recipes |
 | `psrzap` | `paz`, `psrzap` | Automatic (`--median`, `--iqr`, `--sum-threshold`) and manual RFI excision |
+| `psrsmooth` | `psrsmooth` | Profile denoising: adaptive Fourier-domain (sinc) brick-wall filter with noise-band MSE cutoff, Gaussian or boxcar kernels, optional normalization, `-H` harmonic report |
 | `psrmerge` / `psrsplit` | `psradd`, `psrsplit` | Concatenate or split archives in time or frequency |
 | `psrtoa` | `pat` | Fourier-domain (Taylor 1992) TOA measurement with pure C++ Polyco / tempo2-Chebyshev predictors |
 | `psrfit` | `tempo` fit step | Weighted Gauss-Newton fit of offset / F0 / F1 / DM corrections to TOAs (archives or `.tim` input) with sigma clipping and `.par` output |
