@@ -15,6 +15,7 @@
 #include "phasar/ops/baseline.hpp"
 #include "phasar/ops/dispersion.hpp"
 #include "phasar/ops/scrunch.hpp"
+#include "phasar/ops/spectral_power.hpp"
 #include "plot/pgplot_canvas.hpp"
 
 namespace phasar::plot {
@@ -320,6 +321,76 @@ void draw_dynspec_panel(detail::PgplotCanvas& canvas, const Archive& view,
                        title.empty() ? "Dynamic Spectrum (RMS)" : title);
 }
 
+// ----- Spectrum: total flux vs frequency (psrsp total_flux_spectrum) -----
+void draw_spectrum_panel(detail::PgplotCanvas& canvas, const Archive& view,
+                         float vx1, float vx2, float vy1, float vy2,
+                         std::string_view title) {
+    Archive flat = view;
+    ops::tscrunch(flat, {0, nullptr, false});
+    ops::pscrunch(flat, false);
+    if (!flat.state.dedispersed && flat.state.dm != 0.0)
+        ops::dedisperse(flat, {false, false});
+
+    const auto spectrum = ops::total_flux_spectrum(flat);
+    if (spectrum.empty()) return;
+
+    std::vector<float> freq, flux;
+    for (const auto& s : spectrum) {
+        freq.push_back(static_cast<float>(s.frequency_mhz));
+        flux.push_back(static_cast<float>(s.flux));
+    }
+
+    float fmin = 0, fmax = 1, vmin = 0, vmax = 1;
+    compute_minmax_finite(freq, fmin, fmax);
+    compute_minmax_finite(flux, vmin, vmax);
+    const float fpad = 0.02f * (fmax - fmin);
+    const float ypad = 0.08f * std::max(1e-6f, vmax - vmin);
+    canvas.set_viewport(vx1, vx2, vy1, vy2);
+    canvas.set_window(fmin - fpad, fmax + fpad, vmin - ypad, vmax + ypad);
+    canvas.draw_box("BCNST", "BCNSTV");
+    canvas.draw_line(freq.data(), flux.data(), static_cast<int>(freq.size()), 1, 2, 1);
+    // Also mark the data points for readability.
+    canvas.draw_points(freq.data(), flux.data(), static_cast<int>(freq.size()), 2, 17);
+
+    char hdr[128];
+    std::snprintf(hdr, sizeof(hdr), "%.*s", static_cast<int>(title.size()),
+                  title.data());
+    canvas.draw_labels("Frequency (MHz)", "Flux", hdr);
+}
+
+// ----- BinSlope: spectral slope vs phase (psrsp bin_flux_spectrum) ------
+void draw_binslope_panel(detail::PgplotCanvas& canvas, const Archive& view,
+                         float vx1, float vx2, float vy1, float vy2,
+                         std::string_view title) {
+    Archive flat = view;
+    ops::tscrunch(flat, {0, nullptr, false});
+    ops::pscrunch(flat, false);
+    if (!flat.state.dedispersed && flat.state.dm != 0.0)
+        ops::dedisperse(flat, {false, false});
+
+    const auto slopes = ops::bin_flux_spectrum(flat);
+    if (slopes.empty()) return;
+
+    std::vector<float> phase, slope;
+    for (const auto& s : slopes) {
+        phase.push_back(static_cast<float>(s.phase));
+        slope.push_back(static_cast<float>(s.slope));
+    }
+
+    float vmin = 0, vmax = 1;
+    compute_minmax_finite(slope, vmin, vmax);
+    const float pad = 0.08f * std::max(1e-6f, vmax - vmin);
+    canvas.set_viewport(vx1, vx2, vy1, vy2);
+    canvas.set_window(0.0f, 1.0f, vmin - pad, vmax + pad);
+    canvas.draw_box("BCNST", "BCNSTV");
+    canvas.draw_line(phase.data(), slope.data(), static_cast<int>(phase.size()), 1, 2, 1);
+
+    char hdr[128];
+    std::snprintf(hdr, sizeof(hdr), "%.*s", static_cast<int>(title.size()),
+                  title.data());
+    canvas.draw_labels("Pulse Phase", "Spectral slope (flux / MHz)", hdr);
+}
+
 } // namespace
 
 std::optional<PlotKind> parse_plot_kind(std::string_view name) noexcept {
@@ -330,6 +401,8 @@ std::optional<PlotKind> parse_plot_kind(std::string_view name) noexcept {
     if (k == "freq" || k == "freqphase" || k == "g")    return PlotKind::FreqPhase;
     if (k == "time" || k == "timephase" || k == "y")    return PlotKind::TimePhase;
     if (k == "dynspec" || k == "dynamic" || k == "rfi") return PlotKind::DynamicSpectrum;
+    if (k == "spectrum" || k == "flux" || k == "spec")  return PlotKind::Spectrum;
+    if (k == "binslope" || k == "slope")                return PlotKind::BinSlope;
     return std::nullopt;
 }
 
@@ -413,6 +486,14 @@ void render_archive(const Archive& arch, const PlotOptions& opt) {
                                   "Time vs Phase");
             draw_dynspec_panel(canvas, view, opt.colormap, 0.60f, 0.96f, 0.09f, 0.39f,
                                "Dynamic Spectrum (RMS)");
+            break;
+        case PlotKind::Spectrum:
+            draw_spectrum_panel(canvas, view, 0.12f, 0.95f, 0.12f, 0.88f,
+                                "Total Flux Spectrum");
+            break;
+        case PlotKind::BinSlope:
+            draw_binslope_panel(canvas, view, 0.12f, 0.95f, 0.12f, 0.88f,
+                                "Spectral Slope vs Phase");
             break;
     }
 
