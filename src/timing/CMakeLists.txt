@@ -11,6 +11,7 @@ add_library(phasar_timing
     tdb_series.cpp
     par.cpp
     predict.cpp
+    mtm.cpp
 )
 add_library(phasar::timing ALIAS phasar_timing)
 
