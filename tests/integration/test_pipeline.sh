@@ -250,4 +250,11 @@ echo "  sh: OK"
 grep -q "best_period_offset" "$TEST_DIR/period_offset.txt"
 echo "  period: OK"
 
+# Step 17: quick smoke-test the new small tools (existence check)
+for tool in psrover psrfix_single psrcull psrzap_periodic psrdiffdelay \
+            psrpol psr4th psrstability psrwhite; do
+    "$BIN_DIR/$tool" --help >/dev/null 2>&1
+done
+echo "  small-tools: OK"
+
 echo "INTEGRATION PASSED"

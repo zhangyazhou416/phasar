@@ -133,6 +133,15 @@ Standalone `psr*` executables (`apps/psr*.cpp` maps 1:1 to `bin/psr*`):
 | `psrdnu` | `psrdnu` | Frequency-offset search: re-dedisperse at trial channel-frequency grids and find the offset that maximises the integrated S/N (equivalent to a fine DM search) |
 | `psrreslice` | `reslice` | Shift every profile by a constant phase offset (wraps ops::rotate_phase) |
 | `psrsh` | `psrsh` | Command-language interpreter: execute text scripts of `load`/`dedisperse`/`zap`/`fscrunch`/`stats`/`save` … processing steps on archives |
+| `psrover` | `psrover` | Add Gaussian noise to all profiles (simulate noisier data) |
+| `psrfix_single` | `fix_single` | Rotate all profiles by half a turn |
+| `psrcull` | `psrcull` | Flag sub-integrations below a S/N threshold |
+| `psrzap_periodic` | `zap_periodic_spikes` | Flag periodic phase-bin spikes |
+| `psrdiffdelay` | `diffdelay` | Measure differential delay between band halves |
+| `psrpol` | `psrpol` | Per-phase-bin polarisation statistics (L/I, |V|/I, PA, ellipticity) |
+| `psr4th` | `psr4th` | 4th-moment Stokes statistics: PA/ellipticity histograms, cross-covariances |
+| `psrstability` | `psrstability` | Profile stability vs time (per-subint RMS deviation from mean) |
+| `psrwhite` | `psrwhite` | Whiten profiles by removing dominant PCA eigenprofiles |
 | `psrpac` | `pac` | Polarisation calibration: estimate receiver parameters (differential phase, leakages) from noise-diode CAL data, correct archives with the inverse Mueller matrix, and optionally flux-calibrate with a standard source |
 | `psredit` | `psredit` | Edit metadata fields (`dm`, `rm`, `name`, `freq`, `bw`, `state`, `scale`, ...) |
 | `psrprocess` | `pam`, `psrsh` | Dedisperse, scrunch (`-D -F -T -p -b`), baseline removal, JSON recipes |

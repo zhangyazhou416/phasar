@@ -130,6 +130,15 @@ cpack -G TXZ   # 便携压缩包
 | `psrdnu` | `psrdnu` | 频率偏移搜索：逐试验频率网格重新消色散后测积分 S/N，找出最优频率偏移（等价于细步 DM 搜索） |
 | `psrreslice` | `reslice` | 按固定相位偏移旋转所有子积分（包装 ops::rotate_phase） |
 | `psrsh` | `psrsh` | 命令脚本解释器：执行 `load`/`dedisperse`/`zap`/`fscrunch`/`stats`/`save` … 文本脚本，逐行处理档案 |
+| `psrover` | `psrover` | 给所有轮廓加高斯噪声（模拟更嘈杂的观测） |
+| `psrfix_single` | `fix_single` | 所有轮廓旋转半周期 |
+| `psrcull` | `psrcull` | 按 S/N 阈值标记低质量子积分 |
+| `psrzap_periodic` | `zap_periodic_spikes` | 标记周期性相位箱尖峰 |
+| `psrdiffdelay` | `diffdelay` | 测量波段上下半段的差分延迟 |
+| `psrpol` | `psrpol` | 逐相位箱偏振统计（L/I、|V|/I、PA、椭率角） |
+| `psr4th` | `psr4th` | Stokes 四阶矩统计：PA/椭率直方图、交叉协方差 |
+| `psrstability` | `psrstability` | 轮廓时间稳定性（逐子积分距平均轮廓的 RMS 偏差） |
+| `psrwhite` | `psrwhite` | 用 PCA 去除主导特征轮廓，白化数据 |
 | `psrpac` | `pac` | 偏振定标：从噪声二极管 CAL 数据估计接收机参数（差分相位、泄漏），用逆 Mueller 矩阵校正档案，可选通过标准源做通量定标 |
 | `psredit` | `psredit` | 修改元数据与状态（`dm`/`rm`/`name`/`freq`/`bw`/`state`/`scale` 等） |
 | `psrprocess` | `pam`, `psrsh` | 消色散、时/频/偏振/相位压缩（`-D -F -T -p -b`）、基线扣除、JSON 管线 |
