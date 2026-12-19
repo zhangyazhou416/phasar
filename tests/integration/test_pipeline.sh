@@ -230,4 +230,17 @@ grep -q "frequency_offset" "$TEST_DIR/freq_offset.txt"
 [ "$(grep -vc '^#' "$TEST_DIR/freq_offset.txt")" -eq 20 ]
 echo "  dnu: OK"
 
+# Step 15: command script interpreter (psrsh)
+cat > "$TEST_DIR/script.psh" <<'PSHEOF'
+# Test load + dedisperse + stats
+load clean.ar
+stats
+# Test fscrunch to confirm channel count
+fscrunch
+stats
+PSHEOF
+(cd "$TEST_DIR" && "$BIN_DIR/psrsh" -q script.psh 2>/dev/null) > "$TEST_DIR/psh_out.txt"
+grep -q "nchan" "$TEST_DIR/psh_out.txt"
+echo "  sh: OK"
+
 echo "INTEGRATION PASSED"
