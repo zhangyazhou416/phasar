@@ -193,8 +193,9 @@ void draw_polarization_plot(detail::PgplotCanvas& canvas, const Archive& view,
     // ======= PSRCHIVE StokesCylindricalPlus three-panel layout =======
     const char* banner = title.empty() ? "Polarization Profile" : title.data();
 
-    // -- Top panel (75%–98%): Position Angle --------------------------
-    canvas.set_viewport(0.12f, 0.95f, 0.75f, 0.98f);
+    // -- Top panel (72%–93%): Position Angle — leave 7% above for
+    // the global title banner drawn at y=0.965.
+    canvas.set_viewport(0.12f, 0.95f, 0.72f, 0.93f);
     canvas.set_window(0.0f, 1.0f, pa_ymin, pa_ymax);
     canvas.draw_box("BCST", "BCNSTV");
     // Error bars: PSRCHIVE err1-style (terminal ticks + vertical stem).

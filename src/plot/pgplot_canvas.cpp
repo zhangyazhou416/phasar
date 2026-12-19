@@ -129,7 +129,7 @@ void PgplotCanvas::set_colormap(Colormap cmap) {
 void PgplotCanvas::draw_box(const char* xopt, const char* yopt) {
     cpgsci(1);
     cpgslw(2);
-    cpgsch(0.80f);
+    cpgsch(1.0f);
     cpgbox(xopt, 0.0f, 0, yopt, 0.0f, 0);
 }
 
@@ -137,7 +137,7 @@ void PgplotCanvas::draw_labels(std::string_view xlabel, std::string_view ylabel,
                                std::string_view title) {
     cpgsci(1);
     cpgslw(2);
-    cpgsch(0.85f);
+    cpgsch(1.0f);
     if (!xlabel.empty()) {
         std::string xl(xlabel);
         cpgmtxt("B", 2.5f, 0.5f, 0.5f, xl.c_str());
