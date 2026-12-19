@@ -813,3 +813,385 @@ TEST_CASE("Spherical solar wind delay scales with NE_SW and 1/f^2",
     CHECK(std::fabs(wrapped(wind_off.observed_phase_turns(epoch, 1400.0) -
                             no_wind.observed_phase_turns(epoch, 1400.0))) < 1e-12);
 }
+
+namespace {
+
+constexpr double kTauSun = 4.925490947e-6; // GM_sun / c^3, seconds
+constexpr double kRad2Deg = 180.0 / M_PI;
+
+/// GR mass quantities in geometric units (seconds): total mass m, pulsar
+/// m1, companion m2, mean motion an (rad/s) and the Keplerian/relativistic
+/// semi-major axes arr0/arr.
+struct TestGrMasses {
+    double m = 0.0, m1 = 0.0, m2 = 0.0;
+    double an = 0.0;
+    double arr0 = 0.0, arr = 0.0;
+};
+
+TestGrMasses test_gr_masses(double mtot_solar, double m2_solar, double pb_days) {
+    TestGrMasses out;
+    out.m = mtot_solar * kTauSun;
+    out.m2 = m2_solar * kTauSun;
+    out.m1 = out.m - out.m2;
+    out.an = 2.0 * M_PI / (pb_days * 86400.0);
+    out.arr0 = std::cbrt(out.m / (out.an * out.an));
+    out.arr = out.arr0;
+    for (int iteration = 0; iteration < 100; ++iteration) {
+        const double next =
+            out.arr0 * std::pow(1.0 + (out.m1 * out.m2 / (out.m * out.m) - 9.0) * 0.5 *
+                                          out.m / out.arr,
+                                2.0 / 3.0);
+        if (std::fabs((next - out.arr) / next) < 1e-14) {
+            out.arr = next;
+            break;
+        }
+        out.arr = next;
+    }
+    return out;
+}
+
+/// GR orbital period derivative (dimensionless) from the masses.
+double test_gr_pbdot(const TestGrMasses& g, double ecc) {
+    const double one_minus_e2 = 1.0 - ecc * ecc;
+    return -(96.0 * 2.0 * M_PI / 5.0) * std::pow(g.an, 5.0 / 3.0) *
+           std::pow(one_minus_e2, -3.5) *
+           (1.0 + (73.0 / 24.0) * ecc * ecc + (37.0 / 96.0) * std::pow(ecc, 4)) *
+           g.m1 * g.m2 * std::pow(g.m, -1.0 / 3.0);
+}
+
+double test_gr_dr(const TestGrMasses& g) {
+    return (3.0 * g.m1 * g.m1 + 6.0 * g.m1 * g.m2 + 2.0 * g.m2 * g.m2) / (g.arr * g.m);
+}
+
+double test_gr_dth(const TestGrMasses& g) {
+    return (3.5 * g.m1 * g.m1 + 6.0 * g.m1 * g.m2 + 2.0 * g.m2 * g.m2) / (g.arr * g.m);
+}
+
+} // namespace
+
+TEST_CASE("parse_par reads DDGR/T2/MSS, extra post-Keplerian keys and binary jumps",
+          "[timing][predict]") {
+    const std::string base =
+        "PSRJ J0000+0000\nRAJ 00:00:00\nDECJ 00:00:00\nF0 10.0\nPEPOCH 55000.0\n"
+        "A1 5.0\nPB 1.0\nECC 0.1\nOM 30.0\nT0 55000.0\n";
+    const ParFile par = parse_par(
+        base + "BINARY T2\nOMDOT 0.3\nPBDOT 1e-12\nXPBDOT 5e-13\nPB2DOT 1e-20\n"
+               "EDOT -1e-15\nE2DOT 2e-20\nA1DOT 1e-12\nXDOT 1e-12\n"
+               "A2DOT 3e-18\nX2DOT 3e-18\nMTOT 2.5\nM2 1.0\nGAMMA 0.001\nSINI 0.9\n"
+               "AFAC 1.0\nA0 1e-7\nB0 -2e-7\nDR 1e-4\nDTHETA 2e-4\n"
+               "SHAPMAX 1e-5\nORBPX 1.5\nOM2DOT 1e-18\nXOMDOT 0.1\n"
+               "KOM 1.0\nKIN 2.0\n"
+               "BPJEP_1 55010.0\nBPJPH_1 0.25\nBPJA1_1 1e-3\nBPJEC_1 1e-5\n"
+               "BPJOM_1 0.5\nBPJPB_1 1e-6\n");
+    CHECK(par.binary == ParFile::Binary::T2);
+    CHECK(par.has_ecc);
+    CHECK(par.has_t0);
+    CHECK(par.xpbdot == Catch::Approx(5e-13));
+    CHECK(par.pb2dot == Catch::Approx(1e-20));
+    CHECK(par.x2dot == Catch::Approx(3e-18));
+    CHECK(par.mtot_solar == Catch::Approx(2.5));
+    CHECK(par.e2dot == Catch::Approx(2e-20));
+    CHECK(par.om2dot == Catch::Approx(1e-18));
+    CHECK(par.xomdot == Catch::Approx(0.1));
+    CHECK(par.afac == Catch::Approx(1.0));
+    CHECK(par.a0 == Catch::Approx(1e-7));
+    CHECK(par.b0 == Catch::Approx(-2e-7));
+    CHECK(par.dr == Catch::Approx(1e-4));
+    CHECK(par.dth == Catch::Approx(2e-4));
+    CHECK(par.shapmax == Catch::Approx(1e-5));
+    CHECK(par.orbpx == Catch::Approx(1.5));
+    CHECK(par.has_kom);
+    CHECK(par.kom_deg == Catch::Approx(1.0));
+    CHECK(par.has_kin);
+    CHECK(par.kin_deg == Catch::Approx(2.0));
+    REQUIRE(par.binary_jumps.size() == 1);
+    CHECK(par.binary_jumps[0].epoch_mjd == Catch::Approx(55010.0));
+    CHECK(par.binary_jumps[0].phase_turns == Catch::Approx(0.25));
+    CHECK(par.binary_jumps[0].delta_a1 == Catch::Approx(1e-3));
+    CHECK(par.binary_jumps[0].delta_ecc == Catch::Approx(1e-5));
+    CHECK(par.binary_jumps[0].delta_om_deg == Catch::Approx(0.5));
+    CHECK(par.binary_jumps[0].delta_pb_days == Catch::Approx(1e-6));
+
+    CHECK(parse_par(base + "BINARY DDGR\nMTOT 1.4\nM2 0.2\n").binary ==
+          ParFile::Binary::DDGR);
+    CHECK(parse_par(base + "BINARY MSS\n").binary == ParFile::Binary::MSS);
+
+    // T2 low-eccentricity branch (EPS1/EPS2 with TASC).
+    const ParFile t2_ell1 = parse_par(
+        "PSRJ J0000+0000\nRAJ 00:00:00\nDECJ 00:00:00\nF0 10.0\nPEPOCH 55000.0\n"
+        "BINARY T2\nA1 5.0\nPB 1.0\nTASC 55000.0\nEPS1 1e-5\nEPS2 2e-5\n");
+    CHECK(t2_ell1.binary == ParFile::Binary::T2);
+    CHECK(t2_ell1.has_eps1);
+    CHECK(t2_ell1.has_tasc);
+    CHECK_FALSE(t2_ell1.has_ecc);
+
+    // Missing essentials are rejected.
+    CHECK_THROWS(parse_par(base + "BINARY DDGR\nM2 0.2\n"));   // no MTOT
+    CHECK_THROWS(parse_par(base + "BINARY DDGR\nMTOT 1.4\nM2 1.4\n")); // M2 >= MTOT
+    CHECK_THROWS(parse_par("PSRJ J0000+0000\nRAJ 00:00:00\nDECJ 00:00:00\n"
+                           "F0 10.0\nPEPOCH 55000.0\nBINARY T2\nA1 5.0\nPB 1.0\n"
+                           "T0 55000.0\nOM 30.0\n")); // neither ECC nor EPS1
+}
+
+TEST_CASE("DD and BT honour DR/DTHETA, XPBDOT and post-Keplerian terms",
+          "[timing][predict]") {
+    const auto ephemeris =
+        JplEphemeris::from_file(std::string(PHASAR_EPHEMERIS_DIR) + "/de421.bsp");
+    const ObservatorySite site = site_by_name("NANSHAN");
+    const MJD epoch = MJD::from_double_days(55000.8);
+    const std::string base =
+        "PSRJ J0000+0000\nRAJ 19:32:00\nDECJ +10:59:00\nF0 1.0e-4\nPEPOCH 55000.0\n";
+    const TimingModel isolated(parse_par(base), site, *ephemeris);
+
+    // BT classical limit (circular orbit, no post-Keplerian terms) is
+    // x sin(phi) (1 - an x cos(phi)).
+    const std::string bt_text = base + "BINARY BT\nA1 10.0\nPB 1.0\nECC 0.0\nOM 0.0\nT0 55000.0\n";
+    const TimingModel bt(parse_par(bt_text), site, *ephemeris);
+    const double dt_days = days_since_binary_epoch(isolated, epoch, 55000.0);
+    const double pb_seconds = 86400.0;
+    const double an = 2.0 * M_PI / pb_seconds;
+    const double phi = 2.0 * M_PI * std::fmod(dt_days, 1.0);
+    const double expected_bt = 10.0 * std::sin(phi) * (1.0 - an * 10.0 * std::cos(phi));
+    CHECK(binary_delay_seconds(bt, isolated, epoch) ==
+          Catch::Approx(expected_bt).margin(1e-7));
+    // Post-Keplerian BT terms perturb the delay.
+    const double bt_base = binary_delay_seconds(bt, isolated, epoch);
+    for (const char* line : {"GAMMA 0.002\n", "PBDOT 1e-4\n", "A1DOT 1e-8\n",
+                             "OMDOT 1.0\n"}) {
+        const TimingModel changed(parse_par(bt_text + line), site, *ephemeris);
+        const double difference = binary_delay_seconds(changed, isolated, epoch) - bt_base;
+        INFO("BT parameter line: " << line);
+        CHECK(std::fabs(difference) > 1e-7);
+        CHECK(std::fabs(difference) < 1.0);
+    }
+
+    // DD extra relativistic parameters: DR, DTHETA, XPBDOT.
+    const std::string dd_text =
+        base + "BINARY DD\nA1 10.0\nPB 2.0\nECC 0.2\nOM 30.0\nT0 55000.0\n";
+    const TimingModel dd_base(parse_par(dd_text), site, *ephemeris);
+    const double base_delay = binary_delay_seconds(dd_base, isolated, epoch);
+    for (const char* line : {"DR 1.0e-3\n", "DTHETA 2.0e-3\n", "XPBDOT 1.0e-5\n"}) {
+        const TimingModel changed(parse_par(dd_text + line), site, *ephemeris);
+        const double difference = binary_delay_seconds(changed, isolated, epoch) - base_delay;
+        INFO("DD parameter line: " << line);
+        CHECK(std::fabs(difference) > 1e-8);
+        CHECK(std::fabs(difference) < 1.0);
+    }
+}
+
+TEST_CASE("DDGR equals DD with GR post-Keplerian parameters",
+          "[timing][predict]") {
+    const auto ephemeris =
+        JplEphemeris::from_file(std::string(PHASAR_EPHEMERIS_DIR) + "/de421.bsp");
+    const ObservatorySite site = site_by_name("NANSHAN");
+    const std::string base =
+        "PSRJ J0000+0000\nRAJ 19:32:00\nDECJ +10:59:00\nF0 1.0e-4\nPEPOCH 55000.0\n";
+    const TimingModel isolated(parse_par(base), site, *ephemeris);
+
+    const double mtot_solar = 2.6, m2_solar = 0.4, pb_days = 1.0, ecc = 0.2, a1 = 1.0;
+    const TestGrMasses g = test_gr_masses(mtot_solar, m2_solar, pb_days);
+    const double one_minus_e2 = 1.0 - ecc * ecc;
+    // DDGR uses the Keplerian semi-major axis arr0 for xk and gamma.
+    const double xk = 3.0 * g.m / (g.arr0 * one_minus_e2);
+    const double gamma = ecc * g.m2 * (g.m1 + 2.0 * g.m2) / (g.an * g.arr0 * g.m);
+    const double pbdot = test_gr_pbdot(g, ecc);
+    const double dr = test_gr_dr(g);
+    const double dth = test_gr_dth(g);
+    const double si = a1 / (g.arr * g.m2 / g.m);
+    REQUIRE(si > 0.0);
+    REQUIRE(si < 1.0);
+
+    char extra[512];
+    std::snprintf(extra, sizeof(extra),
+                  "OMDOT %.15g\nGAMMA %.15g\nPBDOT %.15g\nDR %.15g\nDTHETA %.15g\n"
+                  "M2 %.15g\nSINI %.15g\n",
+                  xk * g.an * kRad2Deg * 365.25 * 86400.0, gamma, pbdot, dr, dth,
+                  m2_solar, si);
+    const std::string dd_text =
+        base + "BINARY DD\nA1 1.0\nPB 1.0\nECC 0.2\nOM 30.0\nT0 55000.0\n"
+               "A1DOT 1.0e-12\nEDOT -1.0e-15\n" + extra;
+    // PBDOT in a DDGR par is ignored: GR supplies the value.
+    const std::string ddgr_text =
+        base + "BINARY DDGR\nA1 1.0\nPB 1.0\nECC 0.2\nOM 30.0\nT0 55000.0\n"
+               "A1DOT 1.0e-12\nEDOT -1.0e-15\nMTOT 2.6\nM2 0.4\nPBDOT 1.0e-3\n";
+    const TimingModel dd(parse_par(dd_text), site, *ephemeris);
+    const TimingModel ddgr(parse_par(ddgr_text), site, *ephemeris);
+
+    for (int k = 0; k < 6; ++k) {
+        const MJD epoch = MJD::from_double_days(55000.0 + 0.173 * k);
+        CHECK(binary_delay_seconds(ddgr, isolated, epoch) ==
+              Catch::Approx(binary_delay_seconds(dd, isolated, epoch)).margin(1e-8));
+    }
+}
+
+TEST_CASE("MSS matches DD in the circular limit and honours its extra terms",
+          "[timing][predict]") {
+    const auto ephemeris =
+        JplEphemeris::from_file(std::string(PHASAR_EPHEMERIS_DIR) + "/de421.bsp");
+    const ObservatorySite site = site_by_name("NANSHAN");
+    const MJD epoch = MJD::from_double_days(55001.3);
+    const std::string base =
+        "PSRJ J0000+0000\nRAJ 19:32:00\nDECJ +10:59:00\nF0 1.0e-4\nPEPOCH 55000.0\n";
+    const TimingModel isolated(parse_par(base), site, *ephemeris);
+
+    // Circular orbit: MSS's accumulated-anomaly derivatives reduce to the
+    // linear DD time derivatives when OM2DOT/X2DOT/E2DOT and the extra
+    // delays are zero.
+    const std::string common =
+        "A1 5.0\nPB 1.0\nECC 0.0\nOM 0.0\nT0 55000.0\n"
+        "OMDOT 0.2\nA1DOT 1.0e-12\nGAMMA 0.002\nM2 0.2\nSINI 0.8\n"
+        "DR 1.0e-4\nDTHETA 2.0e-4\n";
+    const TimingModel dd(parse_par(base + "BINARY DD\n" + common), site, *ephemeris);
+    const TimingModel mss(parse_par(base + "BINARY MSS\n" + common), site, *ephemeris);
+    CHECK(binary_delay_seconds(mss, isolated, epoch) ==
+          Catch::Approx(binary_delay_seconds(dd, isolated, epoch)).margin(1e-8));
+
+    // Eccentric base for the extra MSS terms.
+    const std::string mss_text =
+        base + "BINARY MSS\nA1 5.0\nPB 1.0\nECC 0.2\nOM 30.0\nT0 55000.0\n"
+               "SINI 0.8\nM2 0.2\n";
+    const TimingModel mss_base(parse_par(mss_text), site, *ephemeris);
+    const double base_delay = binary_delay_seconds(mss_base, isolated, epoch);
+    struct Perturbation {
+        const char* line;
+    };
+    const Perturbation perturbations[] = {
+        {"E2DOT 1.0e5\n"}, {"X2DOT 1.0e7\n"}, {"OM2DOT 1.0e7\n"},
+        {"A0 1.0e-3\n"}, {"B0 1.0e-3\n"}, {"SHAPMAX 1.0e-2\n"},
+        {"ORBPX 1.0e8\n"},
+    };
+    for (const Perturbation& perturbation : perturbations) {
+        const TimingModel changed(parse_par(mss_text + perturbation.line), site, *ephemeris);
+        const double difference =
+            binary_delay_seconds(changed, isolated, epoch) - base_delay;
+        INFO("MSS parameter line: " << perturbation.line);
+        CHECK(std::fabs(difference) > 1e-7);
+        CHECK(std::fabs(difference) < 1.0);
+    }
+}
+
+TEST_CASE("T2 reduces to DD/ELL1/ELL1H and implements GR and binary jumps",
+          "[timing][predict]") {
+    const auto ephemeris =
+        JplEphemeris::from_file(std::string(PHASAR_EPHEMERIS_DIR) + "/de421.bsp");
+    const ObservatorySite site = site_by_name("NANSHAN");
+    const std::string base =
+        "PSRJ J0000+0000\nRAJ 19:32:00\nDECJ +10:59:00\nF0 1.0e-4\nPEPOCH 55000.0\n";
+    const TimingModel isolated(parse_par(base), site, *ephemeris);
+
+    // 1) Eccentric branch with no post-Keplerian terms equals DD.
+    const std::string dd_text =
+        base + "BINARY DD\nA1 10.0\nPB 2.0\nECC 0.3\nOM 40.0\nT0 55000.0\n";
+    const std::string t2_text =
+        base + "BINARY T2\nA1 10.0\nPB 2.0\nECC 0.3\nOM 40.0\nT0 55000.0\n";
+    const TimingModel dd(parse_par(dd_text), site, *ephemeris);
+    const TimingModel t2(parse_par(t2_text), site, *ephemeris);
+    for (int k = 0; k < 5; ++k) {
+        const MJD epoch = MJD::from_double_days(55000.0 + 0.31 * k);
+        CHECK(binary_delay_seconds(t2, isolated, epoch) ==
+              Catch::Approx(binary_delay_seconds(dd, isolated, epoch)).margin(1e-8));
+    }
+
+    // 2) Low-eccentricity branch equals ELL1.
+    const std::string ell1_common = "A1 5.0\nPB 0.7\nTASC 55000.2\nEPS1 1.0e-3\nEPS2 2.0e-3\n";
+    const TimingModel ell1(parse_par(base + "BINARY ELL1\n" + ell1_common), site, *ephemeris);
+    const TimingModel t2_ell1(parse_par(base + "BINARY T2\n" + ell1_common), site, *ephemeris);
+    // 3) With harmonic Shapiro terms the T2 ELL1 branch equals ELL1H.
+    const TimingModel ell1h_h3(
+        parse_par(base + "BINARY ELL1H\n" + ell1_common + "H3 1.0e-6\n"), site, *ephemeris);
+    const TimingModel t2_h3(
+        parse_par(base + "BINARY T2\n" + ell1_common + "H3 1.0e-6\n"), site, *ephemeris);
+    const TimingModel ell1h_stig(
+        parse_par(base + "BINARY ELL1H\n" + ell1_common + "H3 1.0e-6\nSTIG 0.5\n"),
+        site, *ephemeris);
+    const TimingModel t2_stig(
+        parse_par(base + "BINARY T2\n" + ell1_common + "H3 1.0e-6\nSTIG 0.5\n"),
+        site, *ephemeris);
+    const TimingModel ell1h_h4(
+        parse_par(base + "BINARY ELL1H\n" + ell1_common +
+                  "H3 1.0e-6\nH4 2.0e-7\nNHARM 6\n"),
+        site, *ephemeris);
+    const TimingModel t2_h4(
+        parse_par(base + "BINARY T2\n" + ell1_common +
+                  "H3 1.0e-6\nH4 2.0e-7\nNHARM 6\n"),
+        site, *ephemeris);
+    for (int k = 0; k < 5; ++k) {
+        const MJD epoch = MJD::from_double_days(55000.0 + 0.31 * k);
+        CHECK(binary_delay_seconds(t2_ell1, isolated, epoch) ==
+              Catch::Approx(binary_delay_seconds(ell1, isolated, epoch)).margin(1e-8));
+        CHECK(binary_delay_seconds(t2_h3, isolated, epoch) ==
+              Catch::Approx(binary_delay_seconds(ell1h_h3, isolated, epoch)).margin(1e-8));
+        CHECK(binary_delay_seconds(t2_stig, isolated, epoch) ==
+              Catch::Approx(binary_delay_seconds(ell1h_stig, isolated, epoch)).margin(1e-8));
+        CHECK(binary_delay_seconds(t2_h4, isolated, epoch) ==
+              Catch::Approx(binary_delay_seconds(ell1h_h4, isolated, epoch)).margin(1e-8));
+    }
+
+    // 4) A0/B0 aberration delay: circular orbit with omega = 0 gives
+    // da = A0 sin(ae) + B0 cos(ae) with ae the accumulated true anomaly.
+    const MJD epoch = MJD::from_double_days(55001.3);
+    const std::string t2_circ =
+        base + "BINARY T2\nA1 10.0\nPB 1.0\nECC 0.0\nOM 0.0\nT0 55000.0\n";
+    const TimingModel circ_base(parse_par(t2_circ), site, *ephemeris);
+    const TimingModel circ_ab(
+        parse_par(t2_circ + "A0 1.0e-3\nB0 2.0e-3\n"), site, *ephemeris);
+    const double dt_days = days_since_binary_epoch(isolated, epoch, 55000.0);
+    const double ae = 2.0 * M_PI * dt_days / 1.0;
+    const double expected_da = 1.0e-3 * std::sin(ae) + 2.0e-3 * std::cos(ae);
+    const double observed_da = binary_delay_seconds(circ_ab, isolated, epoch) -
+                               binary_delay_seconds(circ_base, isolated, epoch);
+    CHECK(observed_da == Catch::Approx(expected_da).margin(1e-8));
+
+    // 5) MTOT/M2: T2 calcGR equals DD with the GR parameters (xk and gamma
+    // use the corrected arr in T2).
+    const double mtot_solar = 2.6, m2_solar = 0.4, ecc = 0.2, a1 = 1.0;
+    const TestGrMasses g = test_gr_masses(mtot_solar, m2_solar, 1.0);
+    const double one_minus_e2 = 1.0 - ecc * ecc;
+    const double xk_t2 = 3.0 * g.m / (g.arr * one_minus_e2);
+    const double gamma_t2 = ecc * g.m2 * (g.m1 + 2.0 * g.m2) / (g.an * g.arr * g.m);
+    const double pbdot = test_gr_pbdot(g, ecc);
+    const double dr = test_gr_dr(g);
+    const double dth = test_gr_dth(g);
+    const double si = a1 / (g.arr * g.m2 / g.m);
+    char extra[512];
+    std::snprintf(extra, sizeof(extra),
+                  "OMDOT %.15g\nGAMMA %.15g\nPBDOT %.15g\nDR %.15g\nDTHETA %.15g\n"
+                  "M2 %.15g\nSINI %.15g\n",
+                  xk_t2 * g.an * kRad2Deg * 365.25 * 86400.0, gamma_t2, pbdot, dr, dth,
+                  m2_solar, si);
+    const TimingModel dd_gr(
+        parse_par(base + "BINARY DD\nA1 1.0\nPB 1.0\nECC 0.2\nOM 30.0\nT0 55000.0\n" + extra),
+        site, *ephemeris);
+    const TimingModel t2_gr(
+        parse_par(base + "BINARY T2\nA1 1.0\nPB 1.0\nECC 0.2\nOM 30.0\nT0 55000.0\n"
+                          "MTOT 2.6\nM2 0.4\n"),
+        site, *ephemeris);
+    for (int k = 0; k < 5; ++k) {
+        const MJD e = MJD::from_double_days(55000.0 + 0.27 * k);
+        CHECK(binary_delay_seconds(t2_gr, isolated, e) ==
+              Catch::Approx(binary_delay_seconds(dd_gr, isolated, e)).margin(1e-8));
+    }
+
+    // 6) Binary phase jumps: BPJPH adds a delay of BPJPH/F0 (negative phase
+    // shift) once the jump epoch has passed.
+    const std::string jump_text =
+        t2_text + "BPJEP_1 55010.0\nBPJPH_1 0.25\n";
+    const TimingModel jump(parse_par(jump_text), site, *ephemeris);
+    const MJD before = MJD::from_double_days(55005.0);
+    const MJD after = MJD::from_double_days(55015.0);
+    CHECK(std::fabs(wrapped(jump.observed_phase_turns(before) -
+                            t2.observed_phase_turns(before))) < 1e-9);
+    CHECK(wrapped(jump.observed_phase_turns(after) - t2.observed_phase_turns(after)) ==
+          Catch::Approx(-0.25).margin(1e-5));
+
+    // BPJA1 modifies the projected orbit after the jump epoch only.
+    const TimingModel jump_a1(parse_par(t2_text + "BPJEP_1 55010.0\nBPJA1_1 0.5\n"),
+                              site, *ephemeris);
+    CHECK(std::fabs(wrapped(jump_a1.observed_phase_turns(before) -
+                            t2.observed_phase_turns(before))) < 1e-9);
+    const double a1_shift =
+        binary_delay_seconds(jump_a1, isolated, after) -
+        binary_delay_seconds(t2, isolated, after);
+    CHECK(std::fabs(a1_shift) > 1e-3);
+    CHECK(std::fabs(a1_shift) < 1.0);
+}

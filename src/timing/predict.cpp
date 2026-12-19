@@ -501,170 +501,534 @@ double ell1h_shapiro_delay_seconds(const ParFile& par, double phase) {
     return -(4.0 / 3.0) * par.h3 * std::sin(3.0 * phase);
 }
 
-} // namespace
+// ---------------------------------------------------------------------------
+// Binary (orbital) delay models
+// ---------------------------------------------------------------------------
 
-double TimingModel::binary_delay_seconds(double dt_days) const {
-    if (par_.binary == ParFile::Binary::None) {
+/// Clamp eccentricity to a physical [0, 1) range (secular EDOT/E2DOT terms
+/// can leave the valid interval far from the par epoch).
+double clamp_eccentricity(double eccentricity) {
+    if (eccentricity < 0.0) {
         return 0.0;
     }
-    if (par_.binary == ParFile::Binary::ELL1 || par_.binary == ParFile::Binary::ELL1H) {
-        // Low-eccentricity models (Lange et al. 2001; Freire & Wex 2010 for
-        // ELL1H), using TASC as the reference epoch and the Laplace
-        // parameters e1 = e sin(omega), e2 = e cos(omega).
-        const double tt0 = dt_days * kSecondsPerDay;
-        const double pb_seconds = par_.pb_days * kSecondsPerDay;
-        const double mean_motion = kTwoPi / pb_seconds;
-        const double cycles = tt0 / pb_seconds;
-        const double orbits = cycles - 0.5 * par_.pbdot * cycles * cycles;
-        const double phase = kTwoPi * (orbits - std::floor(orbits));
-        const double x = par_.a1_lt_s + par_.a1dot * tt0;
-        const double e1 = par_.eps1 + par_.eps1dot_per_s * tt0;
-        const double e2 = par_.eps2 + par_.eps2dot_per_s * tt0;
-        // Roemer delay with the first eccentricity harmonic:
-        // x [sin(phi) - 0.5 (e1 cos(2 phi) - e2 sin(2 phi))].
-        const double dre =
-            x * (std::sin(phase) -
-                 0.5 * (e1 * std::cos(2.0 * phase) - e2 * std::sin(2.0 * phase)));
-        const double drep = x * std::cos(phase);
-        const double drepp = -x * std::sin(phase);
-
-        double shapiro = 0.0;
-        if (par_.binary == ParFile::Binary::ELL1) {
-            const double sin_inclination = std::clamp(par_.sini, 0.0, 1.0);
-            if (par_.m2_solar != 0.0 && sin_inclination > 0.0) {
-                const double brace = 1.0 - sin_inclination * std::sin(phase);
-                shapiro = -2.0 * par_.m2_solar * kGmSunOverC3Sec *
-                          std::log(std::max(brace, 1e-15));
-            }
-        } else {
-            shapiro = ell1h_shapiro_delay_seconds(par_, phase);
-        }
-
-        const double an = mean_motion;
-        return dre * (1.0 - an * drep + (an * drep) * (an * drep) +
-                      0.5 * an * an * dre * drepp) +
-               shapiro;
+    if (eccentricity >= 1.0) {
+        return 1.0 - 1e-12;
     }
-    if (par_.binary == ParFile::Binary::DD) {
-        // Damour & Deruelle (1986) "DD" binary model, following the standard
-        // tempo/tempo2 formulation. All intermediate angles are radians and
-        // the returned value is the positive arrival-time delay (seconds)
-        // to subtract from the barycentric arrival time.
-        const double tt0 = dt_days * kSecondsPerDay; // since T0, seconds
-        const double pb_seconds = par_.pb_days * kSecondsPerDay;
-        const double mean_motion = kTwoPi / pb_seconds; // rad/s
+    return eccentricity;
+}
 
-        // Secularly evolving orbital elements at the emission epoch.
-        const double x = par_.a1_lt_s + par_.a1dot * tt0;
-        double ecc = par_.eccentricity + par_.edot_per_s * tt0;
-        if (ecc < 0.0) {
-            ecc = 0.0;
-        } else if (ecc >= 1.0) {
-            // Guard against unphysical extrapolation far from the par epoch.
-            ecc = 1.0 - 1e-12;
-        }
-        const double sqrt_one_minus_e2 = std::sqrt(1.0 - ecc * ecc);
-
-        // Mean anomaly from the accumulated orbits with a PBDOT quadratic
-        // term. Keeping the full orbit count lets the periastron advance
-        // below be expressed in terms of the accumulated true anomaly.
-        const double cycles = tt0 / pb_seconds;
-        const double orbits = cycles - 0.5 * par_.pbdot * cycles * cycles;
-        const double whole_orbits = std::floor(orbits);
-        const double mean_anomaly = kTwoPi * (orbits - whole_orbits);
-
-        // Solve Kepler's equation E - e sin E = M.
-        double eccentric_anomaly =
-            mean_anomaly + ecc * std::sin(mean_anomaly) * (1.0 + ecc * std::cos(mean_anomaly));
-        for (int iteration = 0; iteration < 50; ++iteration) {
-            const double residual =
-                mean_anomaly - (eccentric_anomaly - ecc * std::sin(eccentric_anomaly));
-            const double derivative = 1.0 - ecc * std::cos(eccentric_anomaly);
-            const double step = residual / derivative;
-            eccentric_anomaly += step;
-            if (std::fabs(step) < 1e-14) {
-                break;
-            }
-        }
-
-        const double sin_e = std::sin(eccentric_anomaly);
-        const double cos_e = std::cos(eccentric_anomaly);
-        const double one_minus_e_cos_e = 1.0 - ecc * cos_e;
-        const double cos_true = (cos_e - ecc) / one_minus_e_cos_e;
-        const double sin_true = sqrt_one_minus_e2 * sin_e / one_minus_e_cos_e;
-        double true_anomaly = std::atan2(sin_true, cos_true);
-        if (true_anomaly < 0.0) {
-            true_anomaly += kTwoPi;
-        }
-        // True anomaly accumulated over all orbits: the periastron advance
-        // OMDOT is applied per unit accumulated true anomaly (tempo2).
-        const double accumulated_true_anomaly =
-            kTwoPi * orbits + (true_anomaly - mean_anomaly);
-        const double omega_rate =
-            (par_.omdot_deg_per_yr * kDegToRad / (365.25 * kSecondsPerDay)) / mean_motion;
-        const double omega = par_.om_rad + omega_rate * accumulated_true_anomaly;
-        const double sin_omega = std::sin(omega);
-        const double cos_omega = std::cos(omega);
-
-        const double alpha = x * sin_omega;
-        const double beta = x * sqrt_one_minus_e2 * cos_omega;
-        const double beta_gamma = beta + par_.gamma_s;
-
-        // Roemer-like orbital delay and its derivatives with respect to the
-        // eccentric-anomaly angle (DD eqs. 17, 29).
-        const double dre = alpha * (cos_e - ecc) + beta_gamma * sin_e;
-        const double drep = -alpha * sin_e + beta_gamma * cos_e;
-        const double drepp = -alpha * cos_e - beta_gamma * sin_e;
-        const double mean_motion_hat = mean_motion / one_minus_e_cos_e;
-
-        // Shapiro delay produced by a spherically symmetric companion of
-        // mass M2 (solar masses) at inclination SINI (DD eqs. 26, 27, 57).
-        double companion_shapiro = 0.0;
-        double sin_inclination = std::min(std::max(par_.sini, 0.0), 1.0);
-        if (par_.m2_solar != 0.0 && sin_inclination > 0.0) {
-            const double alignment =
-                sin_omega * (cos_e - ecc) + sqrt_one_minus_e2 * cos_omega * sin_e;
-            const double brace = one_minus_e_cos_e - sin_inclination * alignment;
-            if (brace > 1e-15) {
-                companion_shapiro =
-                    -2.0 * par_.m2_solar * kGmSunOverC3Sec * std::log(brace);
-            } else {
-                // Pulsar behind the companion: cap the logarithmic divergence
-                // (the ray is geometrically shadowed in this approximation).
-                companion_shapiro =
-                    -2.0 * par_.m2_solar * kGmSunOverC3Sec * std::log(1e-15);
-            }
-        }
-
-        // DD equation 42: the Doppler factor (T -> t) transforms the orbital
-        // delay from eccentric-anomaly time to emission time; add Shapiro.
-        const double dd_factor =
-            1.0 - mean_motion_hat * drep +
-            mean_motion_hat * mean_motion_hat *
-                (drep * drep + 0.5 * dre * drepp -
-                 0.5 * ecc * sin_e * dre * drep / one_minus_e_cos_e);
-        return dre * dd_factor + companion_shapiro;
-    }
-    // BT: solve Kepler's equation, then project the orbit on the line of
-    // sight (Blandford & Teukolsky 1976).
-    const double phase = kTwoPi * dt_days / par_.pb_days;
-    double eccentric_anomaly = phase;
-    for (int iteration = 0; iteration < 20; ++iteration) {
-        const double f =
-            eccentric_anomaly - par_.eccentricity * std::sin(eccentric_anomaly) - phase;
-        const double f_prime = 1.0 - par_.eccentricity * std::cos(eccentric_anomaly);
-        const double step = f / f_prime;
-        eccentric_anomaly -= step;
+/// Solve Kepler's equation E - e sin E = M for the eccentric anomaly.
+double solve_kepler_equation(double mean_anomaly, double eccentricity) {
+    double eccentric_anomaly =
+        mean_anomaly + eccentricity * std::sin(mean_anomaly) *
+                           (1.0 + eccentricity * std::cos(mean_anomaly));
+    for (int iteration = 0; iteration < 50; ++iteration) {
+        const double residual =
+            mean_anomaly - (eccentric_anomaly - eccentricity * std::sin(eccentric_anomaly));
+        const double derivative = 1.0 - eccentricity * std::cos(eccentric_anomaly);
+        const double step = residual / derivative;
+        eccentric_anomaly += step;
         if (std::fabs(step) < 1e-14) {
             break;
         }
     }
+    return eccentric_anomaly;
+}
+
+/// True anomaly in [0, 2*pi) for eccentricity `eccentricity` and eccentric
+/// anomaly `eccentric_anomaly`.
+double true_anomaly_of(double eccentric_anomaly, double eccentricity) {
     const double sin_e = std::sin(eccentric_anomaly);
     const double cos_e = std::cos(eccentric_anomaly);
-    return par_.a1_lt_s *
-           (std::sin(par_.om_rad) * (cos_e - par_.eccentricity) +
-            std::cos(par_.om_rad) * std::sqrt(1.0 - par_.eccentricity * par_.eccentricity) *
-                sin_e);
+    const double sqrt_one_minus_e2 = std::sqrt(1.0 - eccentricity * eccentricity);
+    double true_anomaly = std::atan2(sqrt_one_minus_e2 * sin_e, cos_e - eccentricity);
+    if (true_anomaly < 0.0) {
+        true_anomaly += kTwoPi;
+    }
+    return true_anomaly;
+}
+
+/// Combine the orbital delay derivatives (Damour & Deruelle 1986, eqs. 42
+/// and 46-51) with an optional extra delay (Shapiro, aberration, ...).
+double dd_combine_delay(double dre, double drep, double drepp, double ecc,
+                        double sin_e, double one_minus_e_cos_e, double mean_motion,
+                        double extra_delay_s) {
+    const double mean_motion_hat = mean_motion / one_minus_e_cos_e;
+    const double factor =
+        1.0 - mean_motion_hat * drep +
+        mean_motion_hat * mean_motion_hat *
+            (drep * drep + 0.5 * dre * drepp -
+             0.5 * ecc * sin_e * dre * drep / one_minus_e_cos_e);
+    return dre * factor + extra_delay_s;
+}
+
+/// Eccentric-orbit Damour-Deruelle delay (DD equations 17, 26-27, 42,
+/// 46-52): project the orbit using the radial/transverse eccentricities
+/// er/eth and add the extra delay terms. `mean_motion` is 2*pi/Pb (rad/s).
+double dd_eccentric_delay(double x, double er, double eth, double ecc, double omega,
+                          double gamma_s, double mean_motion, double eccentric_anomaly,
+                          double extra_delay_s) {
+    const double sin_e = std::sin(eccentric_anomaly);
+    const double cos_e = std::cos(eccentric_anomaly);
+    const double one_minus_e_cos_e = 1.0 - ecc * cos_e;
+    const double sin_omega = std::sin(omega);
+    const double cos_omega = std::cos(omega);
+    const double alpha = x * sin_omega;
+    const double beta =
+        x * std::sqrt(std::max(0.0, 1.0 - eth * eth)) * cos_omega;
+    const double beta_gamma = beta + gamma_s;
+    const double dre = alpha * (cos_e - er) + beta_gamma * sin_e;
+    const double drep = -alpha * sin_e + beta_gamma * cos_e;
+    const double drepp = -alpha * cos_e - beta_gamma * sin_e;
+    return dd_combine_delay(dre, drep, drepp, ecc, sin_e, one_minus_e_cos_e,
+                            mean_motion, extra_delay_s);
+}
+
+/// Shapiro delay of a companion with mass `m2_solar` (solar masses) whose
+/// occultation geometry is described by `brace` (DD eq. 26; `brace` is
+/// 1 - s sin(...)). The logarithm is capped when the pulsar passes behind
+/// the companion.
+double companion_shapiro_delay(double m2_solar, double brace) {
+    if (m2_solar == 0.0) {
+        return 0.0;
+    }
+    return -2.0 * m2_solar * kGmSunOverC3Sec * std::log(std::max(brace, 1e-15));
+}
+
+/// Blandford & Teukolsky (1976) binary model as implemented by tempo/tempo2:
+/// Keplerian orbit plus A1DOT, PBDOT, OMDOT and GAMMA and the first-order
+/// Doppler factor (2*pi/Pb) q r s.
+double bt_binary_delay(const ParFile& par, double tt0_seconds) {
+    const double pb_seconds = par.pb_days * kSecondsPerDay;
+    const double mean_motion = kTwoPi / pb_seconds;
+    const double x = par.a1_lt_s + par.a1dot * tt0_seconds;
+    const double ecc = clamp_eccentricity(par.eccentricity + par.edot_per_s * tt0_seconds);
+    // OMDOT is a linear drift of omega in time (deg/yr).
+    const double omega =
+        par.om_rad + (par.omdot_deg_per_yr * kDegToRad / (365.25 * kSecondsPerDay)) *
+                         tt0_seconds;
+    const double cycles = tt0_seconds / pb_seconds;
+    const double orbits = cycles - 0.5 * (par.pbdot + par.xpbdot) * cycles * cycles;
+    const double phase = kTwoPi * (orbits - std::floor(orbits));
+    const double eccentric_anomaly = solve_kepler_equation(phase, ecc);
+    const double sin_e = std::sin(eccentric_anomaly);
+    const double cos_e = std::cos(eccentric_anomaly);
+    const double sin_omega = std::sin(omega);
+    const double cos_omega = std::cos(omega);
+    const double alpha = x * sin_omega;
+    const double beta = x * cos_omega * std::sqrt(1.0 - ecc * ecc);
+    const double q = alpha * (cos_e - ecc) + (beta + par.gamma_s) * sin_e;
+    const double r = -alpha * sin_e + beta * cos_e;
+    const double s = 1.0 / (1.0 - ecc * cos_e);
+    return q * (1.0 - mean_motion * r * s);
+}
+
+/// ELL1 (Lange et al. 2001) and ELL1H (Freire & Wex 2010) low-eccentricity
+/// binary models, with TASC as the reference epoch and Laplace parameters
+/// e1 = e sin(omega), e2 = e cos(omega). ELL1 adds the M2/SINI Shapiro
+/// delay; ELL1H uses the H3/H4/STIG/NHARM harmonic Shapiro delay.
+double ell1_binary_delay(const ParFile& par, double tt0_seconds, bool harmonic) {
+    const double pb_seconds = par.pb_days * kSecondsPerDay;
+    const double mean_motion = kTwoPi / pb_seconds;
+    const double cycles = tt0_seconds / pb_seconds;
+    const double orbits = cycles - 0.5 * par.pbdot * cycles * cycles;
+    const double phase = kTwoPi * (orbits - std::floor(orbits));
+    const double x = par.a1_lt_s + par.a1dot * tt0_seconds;
+    const double e1 = par.eps1 + par.eps1dot_per_s * tt0_seconds;
+    const double e2 = par.eps2 + par.eps2dot_per_s * tt0_seconds;
+    // Roemer delay with the first eccentricity harmonic:
+    // x [sin(phi) - 0.5 (e1 cos(2 phi) - e2 sin(2 phi))].
+    const double dre =
+        x * (std::sin(phase) -
+             0.5 * (e1 * std::cos(2.0 * phase) - e2 * std::sin(2.0 * phase)));
+    const double drep = x * std::cos(phase);
+    const double drepp = -x * std::sin(phase);
+
+    double shapiro = 0.0;
+    if (!harmonic) {
+        const double sin_inclination = std::clamp(par.sini, 0.0, 1.0);
+        if (par.m2_solar != 0.0 && sin_inclination > 0.0) {
+            shapiro = companion_shapiro_delay(par.m2_solar,
+                                              1.0 - sin_inclination * std::sin(phase));
+        }
+    } else {
+        shapiro = ell1h_shapiro_delay_seconds(par, phase);
+    }
+    // DD equation 52 in the e = 0 limit (anhat = an, ecc = 0).
+    return dd_combine_delay(dre, drep, drepp, 0.0, 0.0, 1.0, mean_motion, shapiro);
+}
+
+/// Damour & Deruelle (1986) "DD" binary model: eccentric orbit with
+/// A1DOT/EDOT/PBDOT/XPBDOT, OMDOT periastron advance, GAMMA, DR/DTHETA
+/// relativistic eccentricity corrections and the M2/SINI Shapiro delay.
+double dd_binary_delay(const ParFile& par, double tt0_seconds) {
+    const double pb_seconds = par.pb_days * kSecondsPerDay;
+    const double mean_motion = kTwoPi / pb_seconds;
+    const double x = par.a1_lt_s + par.a1dot * tt0_seconds;
+    const double ecc = clamp_eccentricity(par.eccentricity + par.edot_per_s * tt0_seconds);
+    // Accumulated orbits with the PBDOT quadratic term; keeping the orbit
+    // count lets OMDOT act per unit accumulated true anomaly.
+    const double cycles = tt0_seconds / pb_seconds;
+    const double orbits = cycles - 0.5 * (par.pbdot + par.xpbdot) * cycles * cycles;
+    const double mean_anomaly = kTwoPi * (orbits - std::floor(orbits));
+    const double eccentric_anomaly = solve_kepler_equation(mean_anomaly, ecc);
+    const double true_anomaly = true_anomaly_of(eccentric_anomaly, ecc);
+    const double accumulated_true_anomaly =
+        kTwoPi * orbits + (true_anomaly - mean_anomaly);
+    const double omega_rate =
+        (par.omdot_deg_per_yr * kDegToRad / (365.25 * kSecondsPerDay)) / mean_motion;
+    const double omega = par.om_rad + omega_rate * accumulated_true_anomaly;
+    const double er = ecc * (1.0 + par.dr);
+    const double eth = ecc * (1.0 + par.dth);
+
+    const double sin_e = std::sin(eccentric_anomaly);
+    const double cos_e = std::cos(eccentric_anomaly);
+    const double one_minus_e_cos_e = 1.0 - ecc * cos_e;
+    const double sqrt_one_minus_e2 = std::sqrt(1.0 - ecc * ecc);
+    const double sin_inclination = std::clamp(par.sini, 0.0, 1.0);
+    double shapiro = 0.0;
+    if (par.m2_solar != 0.0 && sin_inclination > 0.0) {
+        const double brace =
+            one_minus_e_cos_e -
+            sin_inclination * (std::sin(omega) * (cos_e - ecc) +
+                               sqrt_one_minus_e2 * std::cos(omega) * sin_e);
+        shapiro = companion_shapiro_delay(par.m2_solar, brace);
+    }
+    return dd_eccentric_delay(x, er, eth, ecc, omega, par.gamma_s, mean_motion,
+                              eccentric_anomaly, shapiro);
+}
+
+/// "Relativistic semi-major axis" arr (seconds) of the Damour-Deruelle
+/// parameterisation from the total mass m_tot (seconds) and mean motion:
+/// solves arr = arr0 (1 + (m1 m2 / m^2 - 9) m / (2 arr))^(2/3).
+double dd_relativistic_semi_major_axis(double m_tot, double m1, double m2,
+                                       double mean_motion) {
+    const double arr0 = std::cbrt(m_tot / (mean_motion * mean_motion));
+    double arr = arr0;
+    for (int iteration = 0; iteration < 50; ++iteration) {
+        const double next =
+            arr0 * std::pow(1.0 + (m1 * m2 / (m_tot * m_tot) - 9.0) * 0.5 * m_tot / arr,
+                            2.0 / 3.0);
+        const double change = std::fabs((next - arr) / next);
+        arr = next;
+        if (change <= 1e-12) {
+            break;
+        }
+    }
+    return arr;
+}
+
+/// Post-Keplerian parameters predicted by general relativity from the total
+/// mass MTOT and companion mass M2 (DDGR and T2 with MTOT). Masses are in
+/// seconds (G M / c^3) and `mean_motion` in rad/s.
+struct GrPostKeplerian {
+    double semi_major_axis = 0.0;   ///< relativistic semi-major axis arr (s)
+    double projected_axis = 0.0;    ///< ar = arr * m2 / m_tot (s)
+    double sin_inclination = 0.0;   ///< x / ar
+    double periastron_advance_rate = 0.0; ///< d omega / d(true anomaly)
+    double gamma_s = 0.0;           ///< Einstein delay, seconds
+    double pbdot = 0.0;             ///< orbital period derivative
+    double dr = 0.0;                ///< DD radial eccentricity correction
+    double dth = 0.0;               ///< DD transverse eccentricity correction
+};
+
+GrPostKeplerian gr_post_keplerian(double m_tot, double m2, double m1, double x,
+                                  double ecc, double mean_motion, bool use_keplerian_arr) {
+    const double arr = dd_relativistic_semi_major_axis(m_tot, m1, m2, mean_motion);
+    const double arr0 = std::cbrt(m_tot / (mean_motion * mean_motion));
+    const double ar = arr * m2 / m_tot;
+    GrPostKeplerian pk;
+    pk.semi_major_axis = arr;
+    pk.projected_axis = ar;
+    pk.sin_inclination = ar > 0.0 ? x / ar : 0.0;
+    // tempo2's DDGR model uses the Keplerian arr0 for the periastron advance
+    // and gamma, while the T2 model's calcGR uses the corrected arr; honour
+    // both conventions.
+    const double reference_arr = use_keplerian_arr ? arr0 : arr;
+    pk.periastron_advance_rate = 3.0 * m_tot / (reference_arr * (1.0 - ecc * ecc));
+    pk.gamma_s = ecc * m2 * (m1 + 2.0 * m2) / (mean_motion * reference_arr * m_tot);
+    pk.pbdot = -(96.0 * 2.0 * kPi / 5.0) * std::pow(mean_motion, 5.0 / 3.0) *
+               std::pow(1.0 - ecc * ecc, -3.5) *
+               (1.0 + (73.0 / 24.0) * ecc * ecc + (37.0 / 96.0) * std::pow(ecc, 4)) *
+               m1 * m2 * std::pow(m_tot, -1.0 / 3.0);
+    pk.dr = (3.0 * m1 * m1 + 6.0 * m1 * m2 + 2.0 * m2 * m2) / (arr * m_tot);
+    pk.dth = (3.5 * m1 * m1 + 6.0 * m1 * m2 + 2.0 * m2 * m2) / (arr * m_tot);
+    return pk;
+}
+
+/// DDGR: Damour-Deruelle delay with the post-Keplerian parameters derived
+/// from general relativity using MTOT and M2 (tempo/tempo2 "DDGR").
+double ddgr_binary_delay(const ParFile& par, double tt0_seconds) {
+    const double pb_seconds = par.pb_days * kSecondsPerDay;
+    const double mean_motion = kTwoPi / pb_seconds;
+    const double x = par.a1_lt_s + par.a1dot * tt0_seconds;
+    const double ecc = clamp_eccentricity(par.eccentricity + par.edot_per_s * tt0_seconds);
+    const double m_tot = par.mtot_solar * kGmSunOverC3Sec;
+    const double m2 = par.m2_solar * kGmSunOverC3Sec;
+    const double m1 = m_tot - m2;
+    const GrPostKeplerian pk = gr_post_keplerian(m_tot, m2, m1, x, ecc, mean_motion, true);
+    const double cycles = tt0_seconds / pb_seconds;
+    const double orbits = cycles - 0.5 * (pk.pbdot + par.xpbdot) * cycles * cycles;
+    const double mean_anomaly = kTwoPi * (orbits - std::floor(orbits));
+    const double eccentric_anomaly = solve_kepler_equation(mean_anomaly, ecc);
+    const double true_anomaly = true_anomaly_of(eccentric_anomaly, ecc);
+    const double accumulated_true_anomaly =
+        kTwoPi * orbits + (true_anomaly - mean_anomaly);
+    const double omega = par.om_rad + pk.periastron_advance_rate * accumulated_true_anomaly;
+    const double er = ecc * (1.0 + pk.dr);
+    const double eth = ecc * (1.0 + pk.dth);
+
+    const double sin_e = std::sin(eccentric_anomaly);
+    const double cos_e = std::cos(eccentric_anomaly);
+    const double sqrt_one_minus_e2 = std::sqrt(1.0 - ecc * ecc);
+    const double sin_inclination = std::clamp(pk.sin_inclination, 0.0, 1.0);
+    double shapiro = 0.0;
+    if (sin_inclination > 0.0) {
+        const double brace =
+            (1.0 - ecc * cos_e) -
+            sin_inclination * (std::sin(omega) * (cos_e - ecc) +
+                               sqrt_one_minus_e2 * std::cos(omega) * sin_e);
+        // m2 is already in light-seconds (G M / c^3).
+        shapiro = -2.0 * m2 * std::log(std::max(brace, 1e-15));
+    }
+    return dd_eccentric_delay(x, er, eth, ecc, omega, pk.gamma_s, mean_motion,
+                              eccentric_anomaly, shapiro);
+}
+
+/// MSS (main-sequence companion) model: DD orbit with quadratic evolution of
+/// ECC/X/OMEGA (E2DOT, X2DOT, OM2DOT), aberration delay A0/B0, the SHAPMAX
+/// Shapiro term and the Kopeikin orbital-parallax delay (ORBPX).
+double mss_binary_delay(const ParFile& par, double tt0_seconds) {
+    const double pb_seconds = par.pb_days * kSecondsPerDay;
+    const double mean_motion = kTwoPi / pb_seconds;
+    const double e2dot = 1.0e-20 * par.e2dot;
+    const double ecc = clamp_eccentricity(par.eccentricity + par.edot_per_s * tt0_seconds +
+                                          0.5 * e2dot * tt0_seconds * tt0_seconds);
+    const double er = ecc * (1.0 + par.dr);
+    const double eth = ecc * (1.0 + par.dth);
+
+    const double cycles = tt0_seconds / pb_seconds;
+    const double orbits = cycles - 0.5 * par.pbdot * cycles * cycles;
+    const double mean_anomaly = kTwoPi * (orbits - std::floor(orbits));
+    const double eccentric_anomaly = solve_kepler_equation(mean_anomaly, ecc);
+    const double true_anomaly = true_anomaly_of(eccentric_anomaly, ecc);
+    // Accumulated true anomaly: the secular derivatives OM2DOT and X2DOT act
+    // on the number of accumulated radians (tempo2 MSS convention).
+    const double ae = kTwoPi * orbits + (true_anomaly - mean_anomaly);
+    const double omega_rate =
+        (par.omdot_deg_per_yr * kDegToRad / (365.25 * kSecondsPerDay)) / mean_motion;
+    const double omega_rate2 = 1.0e-20 * par.om2dot / (mean_motion * mean_motion);
+    const double omega = par.om_rad + omega_rate * ae + 0.5 * omega_rate2 * ae * ae;
+    const double x_rate = par.a1dot / mean_motion;
+    const double x_rate2 = 1.0e-20 * par.x2dot / (mean_motion * mean_motion);
+    const double x = par.a1_lt_s + x_rate * ae + 0.5 * x_rate2 * ae * ae;
+
+    const double sin_e = std::sin(eccentric_anomaly);
+    const double cos_e = std::cos(eccentric_anomaly);
+    const double one_minus_e_cos_e = 1.0 - ecc * cos_e;
+    const double sqrt_one_minus_e2 = std::sqrt(1.0 - ecc * ecc);
+    const double sin_omega = std::sin(omega);
+    const double cos_omega = std::cos(omega);
+    const double cume = cos_e - ecc;
+    const double sin_inclination = std::clamp(par.sini, 0.0, 1.0);
+    const double brace =
+        one_minus_e_cos_e -
+        sin_inclination * (sin_omega * cume + sqrt_one_minus_e2 * cos_omega * sin_e);
+
+    double extra = 0.0;
+    if (par.m2_solar != 0.0) {
+        extra += companion_shapiro_delay(par.m2_solar, brace);
+    }
+    // Aberration delay (DD eq. 27 form with A0/B0).
+    extra += par.a0 * (std::sin(omega + ae) + ecc * sin_omega) +
+             par.b0 * (std::cos(omega + ae) + ecc * cos_omega);
+    // SHAPMAX term: max Shapiro delay times -ln(brace).
+    if (par.shapmax != 0.0) {
+        extra += par.shapmax * (-std::log(std::max(brace, 1e-15)));
+    }
+    double delay = dd_eccentric_delay(x, er, eth, ecc, omega, par.gamma_s, mean_motion,
+                                      eccentric_anomaly, extra);
+
+    // Orbital parallax (Kopeikin 1995): delay = cpx * ORBPX. The expression
+    // follows tempo2's units: c = 299792458 m/s, 1e2 converts to cm/s, and
+    // ORBPX (kpc) is divided by 3.086e21 cm/kpc.
+    if (par.orbpx != 0.0 && sin_inclination != 0.0) {
+        const double so = sin_omega;
+        const double co = cos_omega;
+        const double inv_sini2 = 1.0 / (sin_inclination * sin_inclination);
+        const double geometric =
+            inv_sini2 - 0.5 + 0.5 * ecc * ecc * (1.0 + so * so - 3.0 * inv_sini2) -
+            2.0 * ecc * (inv_sini2 - so * so) * cume +
+            sqrt_one_minus_e2 * std::sin(2.0 * omega) *
+                (ecc * sin_e - 0.5 * std::sin(2.0 * eccentric_anomaly)) +
+            0.5 * (std::cos(2.0 * omega) +
+                   ecc * ecc * (inv_sini2 + co * co)) *
+                std::cos(2.0 * eccentric_anomaly);
+        const double cpx =
+            1.0e2 * (kSpeedOfLightKmPerSec * 1000.0) * x * x / 2.0 * geometric;
+        delay += cpx * (par.orbpx / 3.086e21);
+    }
+    return delay;
+}
+
+/// T2 binary model (tempo2): generalised DD/ELL1 model selected by the
+/// orbital parameterisation present in the .par (ECC or EPS1/EPS2), with
+/// post-Keplerian terms (OMDOT, PBDOT, XPBDOT, PB2DOT, EDOT, A1DOT/A2DOT,
+/// GAMMA, A0/B0, SHAPMAX, H3/H4/STIG/NHARM), optional GR post-Keplerian
+/// parameters when MTOT is given (calcGR), and binary phase jumps
+/// (BPJEP_n/BPJPH_n/BPJA1_n/BPJEC_n/BPJOM_n/BPJPB_n).
+double t2_binary_delay(const ParFile& par, double tt0_seconds, double tdb_mjd) {
+    double pb_seconds = par.pb_days * kSecondsPerDay;
+    double ecc = par.eccentricity;
+    double om_rad = par.om_rad;
+    double x = par.a1_lt_s;
+    double eps1 = par.eps1;
+    double eps2 = par.eps2;
+
+    // Binary phase jumps: applied once the barycentric TDB epoch has passed
+    // the jump epoch (tempo2 addKeplerianJumps).
+    double jump_delay_seconds = 0.0;
+    for (const ParFile::BinaryJump& jump : par.binary_jumps) {
+        if (tdb_mjd > jump.epoch_mjd) {
+            // A positive phase jump adds BPJPH / F0 seconds to the delay
+            // (the returned delay is subtracted from the arrival time).
+            jump_delay_seconds += jump.phase_turns / par.f0_hz;
+            x += jump.delta_a1;
+            ecc += jump.delta_ecc;
+            om_rad += jump.delta_om_deg * kDegToRad;
+            pb_seconds += jump.delta_pb_days * kSecondsPerDay;
+        }
+    }
+    const double mean_motion = kTwoPi / pb_seconds;
+
+    // Post-Keplerian parameters (tempo2 getPostKeplerian).
+    double sin_inclination = std::clamp(par.sini, -1.0, 1.0);
+    const double m2 = par.m2_solar * kGmSunOverC3Sec;
+    const double mtot = par.mtot_solar * kGmSunOverC3Sec;
+    double omdot_rate =
+        (par.omdot_deg_per_yr * kDegToRad / (365.25 * kSecondsPerDay)) / mean_motion;
+    double gamma_s = par.gamma_s;
+    double pbdot = par.pbdot;
+    double dr = par.dr;
+    double dth = par.dth;
+    double a0 = par.a0;
+    double b0 = par.b0;
+    const double xomdot_rate =
+        (par.xomdot * kDegToRad / (365.25 * kSecondsPerDay)) / mean_motion;
+    if (par.mtot_solar > 0.0) {
+        // calcGR: GR post-Keplerian parameters from MTOT and M2.
+        const double m1 = mtot - m2;
+        const GrPostKeplerian pk = gr_post_keplerian(mtot, m2, m1, x, ecc, mean_motion, false);
+        sin_inclination = std::clamp(pk.sin_inclination, -1.0, 1.0);
+        gamma_s = pk.gamma_s;
+        pbdot = pk.pbdot;
+        dr = pk.dr;
+        dth = pk.dth;
+        if (std::fabs(sin_inclination) > 0.0) {
+            const double a0_aligned = mean_motion * pk.projected_axis /
+                                      (kTwoPi * par.f0_hz * sin_inclination *
+                                       std::sqrt(1.0 - ecc * ecc));
+            a0 = par.afac * a0_aligned;
+        } else {
+            a0 = 0.0;
+        }
+        b0 = 0.0;
+        omdot_rate = xomdot_rate + pk.periastron_advance_rate;
+    }
+
+    // Secular evolution of the Keplerian parameters.
+    ecc += par.edot_per_s * tt0_seconds;
+    if (ecc < 0.0 || ecc > 1.0) {
+        ecc = 0.0;
+    }
+    x += par.a1dot * tt0_seconds + 0.5 * par.x2dot * tt0_seconds * tt0_seconds;
+    eps1 += par.eps1dot_per_s * tt0_seconds;
+    eps2 += par.eps2dot_per_s * tt0_seconds;
+    const double er = ecc * (1.0 + dr);
+    const double eth = ecc * (1.0 + dth);
+
+    const double cycles = tt0_seconds / pb_seconds;
+    const double orbits = cycles - 0.5 * (pbdot + par.xpbdot) * cycles * cycles -
+                          (1.0 / 6.0) * par.pb2dot * cycles * cycles * cycles;
+    const double mean_anomaly = kTwoPi * (orbits - std::floor(orbits));
+
+    double delay = 0.0;
+    if (par.has_ecc) {
+        // Eccentric parameterisation (ECC/OM/T0).
+        const double eccentric_anomaly = solve_kepler_equation(mean_anomaly, ecc);
+        const double sin_e = std::sin(eccentric_anomaly);
+        const double cos_e = std::cos(eccentric_anomaly);
+        const double one_minus_e_cos_e = 1.0 - ecc * cos_e;
+        const double sqrt_one_minus_e2 = std::sqrt(1.0 - ecc * ecc);
+        const double true_anomaly = true_anomaly_of(eccentric_anomaly, ecc);
+        const double ae = kTwoPi * orbits + (true_anomaly - mean_anomaly);
+        const double omega = om_rad + omdot_rate * ae;
+        const double sw = std::sin(omega);
+        const double cw = std::cos(omega);
+        const double cume = cos_e - ecc;
+        // DDS (SHAPMAX) or standard Shapiro occultation geometry.
+        double brace = one_minus_e_cos_e -
+                       sin_inclination * (sw * cume + sqrt_one_minus_e2 * cw * sin_e);
+        if (par.shapmax != 0.0) {
+            const double sdds = 1.0 - std::exp(-par.shapmax);
+            brace = one_minus_e_cos_e -
+                    sdds * (sw * cume + sqrt_one_minus_e2 * cw * sin_e);
+        }
+        const double da = a0 * (std::sin(omega + ae) + ecc * sw) +
+                          b0 * (std::cos(omega + ae) + ecc * cw);
+        double ds = 0.0;
+        if (m2 != 0.0) {
+            ds = -2.0 * m2 * std::log(std::max(brace, 1e-15));
+        }
+        delay = dd_eccentric_delay(x, er, eth, ecc, omega, gamma_s, mean_motion,
+                                   eccentric_anomaly, ds + da);
+    } else {
+        // Low-eccentricity parameterisation (EPS1/EPS2, TASC).
+        const double phase = mean_anomaly;
+        const double dre =
+            x * (std::sin(phase) -
+                 0.5 * (eps1 * std::cos(2.0 * phase) - eps2 * std::sin(2.0 * phase)));
+        const double drep = x * std::cos(phase);
+        const double drepp = -x * std::sin(phase);
+        const double brace = 1.0 - sin_inclination * std::sin(phase);
+        const double da = a0 * std::sin(phase) + b0 * std::cos(phase);
+        double ds = 0.0;
+        if (par.has_h3 && (par.has_stig || par.has_h4)) {
+            ds = ell1h_shapiro_delay_seconds(par, phase);
+        } else if (m2 != 0.0) {
+            ds = -2.0 * m2 * std::log(std::max(brace, 1e-15));
+        }
+        delay = dd_combine_delay(dre, drep, drepp, 0.0, 0.0, 1.0, mean_motion, ds + da);
+    }
+    return delay + jump_delay_seconds;
+}
+
+} // namespace
+
+double TimingModel::binary_delay_seconds(double dt_days, double tdb_mjd) const {
+    if (par_.binary == ParFile::Binary::None) {
+        return 0.0;
+    }
+    const double tt0_seconds = dt_days * kSecondsPerDay;
+    switch (par_.binary) {
+        case ParFile::Binary::BT:
+            return bt_binary_delay(par_, tt0_seconds);
+        case ParFile::Binary::ELL1:
+            return ell1_binary_delay(par_, tt0_seconds, false);
+        case ParFile::Binary::ELL1H:
+            return ell1_binary_delay(par_, tt0_seconds, true);
+        case ParFile::Binary::DD:
+            return dd_binary_delay(par_, tt0_seconds);
+        case ParFile::Binary::DDGR:
+            return ddgr_binary_delay(par_, tt0_seconds);
+        case ParFile::Binary::MSS:
+            return mss_binary_delay(par_, tt0_seconds);
+        case ParFile::Binary::T2:
+            return t2_binary_delay(par_, tt0_seconds, tdb_mjd);
+        case ParFile::Binary::None:
+            break;
+    }
+    return 0.0;
 }
 
 double TimingModel::dispersion_delay_seconds(double freq_mhz) const {
@@ -791,16 +1155,23 @@ std::pair<int64_t, double> TimingModel::arrival_tdb_split(const MJD& utc,
     add_seconds(time, roemer_sec - shapiro_sec);
 
     if (subtract_binary && par_.binary != ParFile::Binary::None) {
-        // ELL1/ELL1H are referenced to the ascending node (TASC); BT and DD
-        // are referenced to periastron passage (T0).
-        const SplitMjd binary_epoch =
-            (par_.binary == ParFile::Binary::ELL1 ||
-             par_.binary == ParFile::Binary::ELL1H)
-                ? split_mjd(MJD::from_double_days(par_.tasc_mjd))
-                : split_mjd(MJD::from_double_days(par_.t0_mjd));
+        // ELL1/ELL1H are referenced to the ascending node (TASC); BT, DD,
+        // DDGR and MSS are referenced to periastron passage (T0); T2 uses
+        // whichever of T0/TASC is present in the .par.
+        SplitMjd binary_epoch;
+        if (par_.binary == ParFile::Binary::ELL1 ||
+            par_.binary == ParFile::Binary::ELL1H ||
+            (par_.binary == ParFile::Binary::T2 && !par_.has_t0)) {
+            binary_epoch = split_mjd(MJD::from_double_days(par_.tasc_mjd));
+        } else {
+            binary_epoch = split_mjd(MJD::from_double_days(par_.t0_mjd));
+        }
         const double dt_days =
             static_cast<double>(time.day - binary_epoch.day) + (time.frac - binary_epoch.frac);
-        add_seconds(time, -binary_delay_seconds(dt_days));
+        // Barycentric TDB epoch after Roemer/Shapiro (used by T2 binary
+        // phase jumps to decide whether a jump epoch has passed).
+        const double binary_tdb_mjd = static_cast<double>(time.day) + time.frac;
+        add_seconds(time, -binary_delay_seconds(dt_days, binary_tdb_mjd));
     }
 
     if (subtract_dispersion && freq_mhz > 0.0) {

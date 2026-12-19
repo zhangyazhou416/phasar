@@ -81,8 +81,12 @@ struct TimingModelOptions {
 ///   - glitch phase terms (GLEP_n / GLPH_n / GLF0_n / GLF1_n / GLF2_n and
 ///     the GLF0D/GLTD exponential family);
 ///   - the binary delay: BT, ELL1/ELL1H (Laplace parameters, harmonic
-///     Shapiro delay) or Damour-Deruelle DD (including OMDOT,
-///     PBDOT, GAMMA, A1DOT, EDOT, M2/SINI Shapiro delay).
+///     Shapiro delay), Damour-Deruelle DD (OMDOT, PBDOT, GAMMA, A1DOT,
+///     EDOT, DR/DTHETA, M2/SINI Shapiro delay), DDGR (DD with GR
+///     post-Keplerian parameters from MTOT/M2), T2 (tempo2's general model
+///     with post-Keplerian terms and binary phase jumps), and MSS
+///     (main-sequence companion model with quadratic orbital derivatives
+///     and orbital parallax).
 class TimingModel {
   public:
     TimingModel(ParFile par, ObservatorySite site, const JplEphemeris& ephemeris,
@@ -122,7 +126,7 @@ class TimingModel {
     const TimingModelOptions& options() const { return options_; }
 
   private:
-    double binary_delay_seconds(double days_since_reference) const;
+    double binary_delay_seconds(double days_since_reference, double tdb_mjd) const;
 
     /// Unit vector toward the pulsar at TDB MJD, including proper motion.
     std::array<double, 3> direction_at(double tdb_mjd) const;

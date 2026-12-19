@@ -49,20 +49,33 @@ struct ParFile {
     double px_mas = 0.0;       ///< parallax, mas
 
     /// Binary model. BT/ELL1 are the classic Keplerian models; DD is the
-    /// Damour & Deruelle relativistic model; ELL1H is the low-eccentricity
-    /// model with harmonic Shapiro delay (Freire & Wex 2010).
-    enum class Binary { None, BT, ELL1, DD, ELL1H };
+    /// Damour & Deruelle relativistic model; DDGR is DD with the
+    /// post-Keplerian parameters derived from general relativity (MTOT and
+    /// M2); ELL1H is the low-eccentricity model with harmonic Shapiro delay
+    /// (Freire & Wex 2010); T2 is tempo2's general model (eccentric or
+    /// ELL1-like, post-Keplerian terms, binary phase jumps); MSS is the
+    /// main-sequence companion model (DD plus quadratic orbital derivatives,
+    /// Shapiro maximum and orbital parallax).
+    enum class Binary { None, BT, ELL1, DD, ELL1H, DDGR, T2, MSS };
     Binary binary = Binary::None;
     double a1_lt_s = 0.0; ///< projected semi-major axis, light-seconds
     double pb_days = 0.0; ///< orbital period, days
     double eccentricity = 0.0;
-    double om_rad = 0.0;   ///< longitude of periastron, radians (BT/DD)
-    double t0_mjd = 0.0;   ///< epoch of periastron (BT/DD)
-    double tasc_mjd = 0.0; ///< epoch of ascending node (ELL1/ELL1H)
-    double eps1 = 0.0;     ///< ELL1/ELL1H e*sin(omega)
-    double eps2 = 0.0;     ///< ELL1/ELL1H e*cos(omega)
+    double om_rad = 0.0;   ///< longitude of periastron, radians (BT/DD...)
+    double t0_mjd = 0.0;   ///< epoch of periastron (BT/DD...)
+    double tasc_mjd = 0.0; ///< epoch of ascending node (ELL1/ELL1H/T2)
+    double eps1 = 0.0;     ///< ELL1/ELL1H/T2 e*sin(omega)
+    double eps2 = 0.0;     ///< ELL1/ELL1H/T2 e*cos(omega)
     double eps1dot_per_s = 0.0; ///< EPS1DOT, s^-1
     double eps2dot_per_s = 0.0; ///< EPS2DOT, s^-1
+
+    /// Presence flags: some models branch on whether a parameter is present
+    /// in the .par (T2 selects the eccentric vs. ELL1-like parameterisation
+    /// from ECC vs. EPS1/EPS2, and T0 vs. TASC as the reference epoch).
+    bool has_ecc = false;
+    bool has_eps1 = false;
+    bool has_t0 = false;
+    bool has_tasc = false;
 
     /// ELL1H harmonic Shapiro delay parameters (Freire & Wex 2010).
     bool has_h3 = false;
@@ -73,6 +86,40 @@ struct ParFile {
     double stig = 0.0;
     int nharm = 4;
     bool has_nharm = false;
+
+    /// Relativistic / post-Keplerian parameters shared by DD, DDGR, T2 and
+    /// MSS (tempo/tempo2 conventions and units).
+    double mtot_solar = 0.0; ///< MTOT, total system mass (solar masses)
+    double x2dot = 0.0;      ///< A2DOT / X2DOT, second derivative of A1
+    double pb2dot = 0.0;     ///< PB2DOT
+    double xpbdot = 0.0;     ///< XPBDOT, orbital-period derivative excess
+    double xomdot = 0.0;     ///< XOMDOT, periastron-advance excess (deg/yr)
+    double afac = 0.0;       ///< AFAC, aberration factor
+    double a0 = 0.0;         ///< A0, aberration delay coefficient
+    double b0 = 0.0;         ///< B0, aberration delay coefficient
+    double dr = 0.0;         ///< DR, DD relativistic eccentricity correction
+    double dth = 0.0;        ///< DTHETA, DD transverse-eccentricity correction
+    double kom_deg = 0.0;    ///< KOM, longitude of periastron change (deg)
+    double kin_deg = 0.0;    ///< KIN, inclination change (deg)
+    bool has_kom = false;
+    bool has_kin = false;
+    double shapmax = 0.0;    ///< SHAPMAX, DDS Shapiro delay parameter
+    double orbpx = 0.0;      ///< ORBPX, orbital parallax (kpc)
+    double om2dot = 0.0;     ///< OM2DOT, second derivative of OM (MSS)
+    double e2dot = 0.0;      ///< E2DOT, second derivative of ECC (MSS)
+
+    /// Binary phase jumps (BPJEP_n, BPJPH_n, BPJA1_n, BPJEC_n, BPJOM_n,
+    /// BPJPB_n): once the TDB epoch passes the jump epoch these are added to
+    /// the binary delay phase and to the Keplerian parameters.
+    struct BinaryJump {
+        double epoch_mjd = 0.0;     ///< BPJEP_n (MJD, TDB)
+        double phase_turns = 0.0;   ///< BPJPH_n (turns)
+        double delta_a1 = 0.0;      ///< BPJA1_n (light-seconds)
+        double delta_ecc = 0.0;     ///< BPJEC_n
+        double delta_om_deg = 0.0;  ///< BPJOM_n (deg)
+        double delta_pb_days = 0.0; ///< BPJPB_n (days)
+    };
+    std::vector<BinaryJump> binary_jumps;
 
     /// Post-Keplerian and secular binary parameters, honoured by the DD
     /// model (and harmless when present for other models).
