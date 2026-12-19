@@ -129,4 +129,53 @@ grep -q "J0437-4715" "$TEST_DIR/out.tim"
 grep -q "PARKES" "$TEST_DIR/out.tim"
 echo "  .tim format: OK"
 
+# Step 7: psrpredict (polyco, cheby, clock chain, --apply)
+cat > "$TEST_DIR/predict.par" <<'PAREOF'
+PSRJ           J0437-4715
+RAJ            04:37:15.8
+DECJ           -47:15:09
+F0             173.687900
+PEPOCH         60500.0
+DM             2.64476
+PAREOF
+printf '# obs -> GPS\n60000.0 0.001\n' > "$TEST_DIR/obs2gps.clk"
+printf '# GPS -> UTC\n60000.0 -0.0004\n' > "$TEST_DIR/gps2utc.clk"
+"$BIN_DIR/psrpredict" -q "$TEST_DIR/clean.ar" -p "$TEST_DIR/predict.par" \
+    --ephemeris "$ROOT/third_party/ephemeris/de421.bsp" \
+    --clock-file "$TEST_DIR/obs2gps.clk" --clock-file "$TEST_DIR/gps2utc.clk" \
+    --dut1 0.1 --nspan 60 --ncoef 10 -o "$TEST_DIR/polyco.dat"
+[ -s "$TEST_DIR/polyco.dat" ]
+grep -q "0437-4715" "$TEST_DIR/polyco.dat"
+echo "  predict polyco: OK"
+
+"$BIN_DIR/psrpredict" -q "$TEST_DIR/clean.ar" -p "$TEST_DIR/predict.par" \
+    --ephemeris "$ROOT/third_party/ephemeris/de421.bsp" \
+    --format cheby --nspan 60 --ncoef 10 -o "$TEST_DIR/predict.dat"
+grep -q "ChebyModelSet" "$TEST_DIR/predict.dat"
+grep -q "DISPERSION_CONSTANT -" "$TEST_DIR/predict.dat"
+echo "  predict cheby: OK"
+
+"$BIN_DIR/psrpredict" -q "$TEST_DIR/clean.ar" -p "$TEST_DIR/predict.par" \
+    --ephemeris "$ROOT/third_party/ephemeris/de421.bsp" \
+    --nspan 60 --ncoef 10 --apply "$TEST_DIR/withpred.ar" -o "$TEST_DIR/polyco2.dat"
+cat > "$TEST_DIR/verify_predictor.cpp" <<'CPPEOF'
+#include <iostream>
+#include "phasar/core/archive.hpp"
+#include "phasar/core/predictor.hpp"
+#include "phasar/io/codec.hpp"
+int main(int argc, char** argv) {
+    const auto registry = phasar::io::CodecRegistry::create_default();
+    auto archive = registry.load(argv[1]);
+    const auto* ext = archive.extensions.get<phasar::PolycoExtension>();
+    if (!ext || ext->rows.empty()) { std::cerr << "missing POLYCO extension\n"; return 1; }
+    std::cout << ext->rows.size() << " polyco row(s)\n";
+    return 0;
+}
+CPPEOF
+"$CXX_BIN" -std=c++17 "$TEST_DIR/verify_predictor.cpp" \
+  -I "$ROOT/include" "${LINK_INPUTS[@]}" $CFITSIO_FLAGS $OMP_FLAG -lpthread \
+  -o "$TEST_DIR/verify_predictor"
+"$TEST_DIR/verify_predictor" "$TEST_DIR/withpred.ar" | grep -q "polyco row"
+echo "  predict apply: OK"
+
 echo "INTEGRATION PASSED"

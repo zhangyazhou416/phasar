@@ -346,6 +346,30 @@ TEST_CASE("ClockTable reads, interpolates and clamps two-column tables",
     std::filesystem::remove(second_path);
 }
 
+TEST_CASE("ClockTable::from_files chains tables by summing their corrections",
+          "[timing][predict]") {
+    const auto path_a = std::filesystem::temp_directory_path() / "phasar_chain_a.clk";
+    const auto path_b = std::filesystem::temp_directory_path() / "phasar_chain_b.clk";
+    {
+        std::ofstream out(path_a);
+        out << "# observatory -> GPS\n"
+               "60000.0 0.001\n"
+               "60002.0 0.003\n";
+    }
+    {
+        std::ofstream out(path_b);
+        out << "# GPS -> UTC, with tempo2-style trailing columns\n"
+               "60000.0 -0.0005 # comment\n"
+               "60002.0 -0.0005 1e-6 extra\n";
+    }
+    const ClockTable chained = ClockTable::from_files({path_a, path_b});
+    CHECK(chained.correction_seconds(60000.0) == Catch::Approx(0.0005));
+    CHECK(chained.correction_seconds(60001.0) == Catch::Approx(0.0015));
+    CHECK(chained.correction_seconds(60002.0) == Catch::Approx(0.0025));
+    std::filesystem::remove(path_a);
+    std::filesystem::remove(path_b);
+}
+
 TEST_CASE("DUT1 shifts the site rotation and hence the arrival phase",
           "[timing][predict]") {
     const ParFile par = parse_par(kParText);

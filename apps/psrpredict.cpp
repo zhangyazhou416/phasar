@@ -23,6 +23,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -90,7 +91,7 @@ int main(int argc, char** argv) {
     double dut1 = 0.0;
     bool no_shapiro = false;
     bool no_solar_wind = false;
-    std::string clock_file;
+    std::vector<std::string> clock_files;
     std::string format = "polyco";
     std::vector<double> xyz;
     std::vector<double> freq_range;
@@ -121,9 +122,10 @@ int main(int argc, char** argv) {
                    "Predictor format: polyco (TEMPO1 text) or cheby "
                    "(tempo2-style T2PREDICT ChebyModelSet)");
     app.add_option("--dut1", dut1, "UT1 - UTC in seconds (default 0)");
-    app.add_option("--clock-file", clock_file,
+    app.add_option("--clock-file", clock_files,
                    "Observatory clock correction table (MJD seconds; added to raw "
-                   "timestamps to obtain UTC)");
+                   "timestamps to obtain UTC). Repeat to chain tables (e.g. "
+                   "observatory->GPS then GPS->UTC); the corrections are summed");
     app.add_flag("--no-shapiro", no_shapiro, "Disable the solar-system Shapiro delay");
     app.add_flag("--no-solar-wind", no_solar_wind,
                  "Disable the spherical solar-wind delay (par NE_SW, default 4 cm^-3)");
@@ -200,10 +202,13 @@ int main(int argc, char** argv) {
         model_options.include_shapiro = !no_shapiro;
         model_options.include_solar_wind = !no_solar_wind;
         timing::ClockTable clock_table;
-        if (!clock_file.empty()) {
-            clock_table = timing::ClockTable::from_file(clock_file);
+        if (!clock_files.empty()) {
+            std::vector<std::filesystem::path> clock_paths(clock_files.begin(),
+                                                           clock_files.end());
+            clock_table = timing::ClockTable::from_files(clock_paths);
             model_options.clock = &clock_table;
-            PHASAR_LOG_INFO("cli", "Loaded clock correction table '{}'", clock_file);
+            PHASAR_LOG_INFO("cli", "Loaded {} clock correction table(s)",
+                            clock_files.size());
         }
         const std::string ephemeris_file = resolve_ephemeris(ephemeris_path);
         const auto ephemeris = timing::JplEphemeris::from_file(ephemeris_file);

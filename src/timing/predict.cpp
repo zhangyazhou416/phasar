@@ -300,12 +300,19 @@ ObservatorySite site_for_archive(const Archive& archive) {
     return builtin;
 }
 
-ClockTable ClockTable::from_file(const std::filesystem::path& path) {
+namespace {
+
+using ClockPoints = std::vector<std::pair<double, double>>;
+
+/// Read one two-column (MJD, seconds) clock table, ignoring blank and '#'
+/// comment lines. Trailing columns (tempo2 error limits or inline comments)
+/// are ignored.
+ClockPoints read_clock_points(const std::filesystem::path& path) {
     std::ifstream in(path);
     if (!in.is_open()) {
         PHASAR_THROW(IoError, "Cannot open clock correction file '{}'", path.string());
     }
-    ClockTable table;
+    ClockPoints points;
     std::string line;
     int line_number = 0;
     while (std::getline(in, line)) {
@@ -325,29 +332,30 @@ ClockTable ClockTable::from_file(const std::filesystem::path& path) {
                          "clock file '{}': malformed line {} ('{}')",
                          path.string(), line_number, line);
         }
-        table.points_.emplace_back(mjd, correction);
+        points.emplace_back(mjd, correction);
     }
-    std::sort(table.points_.begin(), table.points_.end(),
+    std::sort(points.begin(), points.end(),
               [](const auto& a, const auto& b) { return a.first < b.first; });
-    if (table.points_.empty()) {
+    if (points.empty()) {
         PHASAR_THROW(InvalidArgument, "clock file '{}' contains no data points",
                      path.string());
     }
-    return table;
+    return points;
 }
 
-double ClockTable::correction_seconds(double mjd) const {
-    if (points_.empty()) {
+/// Piecewise-linear interpolation, held constant outside the tabulated span.
+double interpolate_clock(const ClockPoints& points, double mjd) {
+    if (points.empty()) {
         return 0.0;
     }
-    if (mjd <= points_.front().first) {
-        return points_.front().second;
+    if (mjd <= points.front().first) {
+        return points.front().second;
     }
-    if (mjd >= points_.back().first) {
-        return points_.back().second;
+    if (mjd >= points.back().first) {
+        return points.back().second;
     }
     const auto it = std::lower_bound(
-        points_.begin(), points_.end(), mjd,
+        points.begin(), points.end(), mjd,
         [](const std::pair<double, double>& point, double value) {
             return point.first < value;
         });
@@ -359,6 +367,30 @@ double ClockTable::correction_seconds(double mjd) const {
     }
     const double fraction = (mjd - left.first) / span;
     return left.second + fraction * (right.second - left.second);
+}
+
+} // namespace
+
+ClockTable ClockTable::from_file(const std::filesystem::path& path) {
+    ClockTable table;
+    table.components_.push_back(read_clock_points(path));
+    return table;
+}
+
+ClockTable ClockTable::from_files(const std::vector<std::filesystem::path>& paths) {
+    ClockTable table;
+    for (const auto& path : paths) {
+        table.components_.push_back(read_clock_points(path));
+    }
+    return table;
+}
+
+double ClockTable::correction_seconds(double mjd) const {
+    double total = 0.0;
+    for (const ClockPoints& component : components_) {
+        total += interpolate_clock(component, mjd);
+    }
+    return total;
 }
 
 // ---------------------------------------------------------------------------

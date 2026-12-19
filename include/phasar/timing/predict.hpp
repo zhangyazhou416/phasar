@@ -39,15 +39,19 @@ ObservatorySite site_for_archive(const Archive& archive);
 /// two-column ASCII file (data lines "MJD CORRECTION"; '#' lines ignored).
 /// The correction is ADDED to a raw observatory timestamp to obtain UTC,
 /// linearly interpolated and clamped to the end values outside the table.
+/// Several tables can be chained (tempo2 style, e.g. observatory -> GPS ->
+/// UTC): each table is interpolated on its own and the corrections are summed.
 class ClockTable {
   public:
     static ClockTable from_file(const std::filesystem::path& path);
+    static ClockTable from_files(const std::vector<std::filesystem::path>& paths);
 
     double correction_seconds(double mjd) const;
-    bool   empty() const noexcept { return points_.empty(); }
+    bool   empty() const noexcept { return components_.empty(); }
 
   private:
-    std::vector<std::pair<double, double>> points_;
+    using Points = std::vector<std::pair<double, double>>;
+    std::vector<Points> components_;
 };
 
 /// Optional refinements of the timing model.
