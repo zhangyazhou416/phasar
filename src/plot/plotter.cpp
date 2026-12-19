@@ -195,7 +195,7 @@ void draw_polarization_plot(detail::PgplotCanvas& canvas, const Archive& view,
 
     // -- Top panel (72%–93%): Position Angle — leave 7% above for
     // the global title banner drawn at y=0.965.
-    canvas.set_viewport(0.15f, 0.95f, 0.72f, 0.88f);
+    canvas.set_viewport(0.15f, 0.95f, 0.70f, 0.85f);
     canvas.set_window(0.0f, 1.0f, pa_ymin, pa_ymax);
     canvas.draw_box("BCST", "BCNSTV");
     // Error bars: PSRCHIVE err1-style (terminal ticks + vertical stem).
@@ -229,7 +229,7 @@ void draw_polarization_plot(detail::PgplotCanvas& canvas, const Archive& view,
         }
         flush();
     }
-    canvas.draw_labels("", "P.A. (deg.)", banner);
+    canvas.draw_labels("", "P.A. (deg.)", "");
 
     // -- Mid panel (50%–72%): Cropped on-pulse flux -------------------
     canvas.set_viewport(0.15f, 0.95f, 0.52f, 0.68f);
