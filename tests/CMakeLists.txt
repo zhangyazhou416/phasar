@@ -9,6 +9,7 @@ add_executable(phasar_unit_tests
     unit/test_psrfits.cpp
     unit/test_ops.cpp
     unit/test_smooth.cpp
+    unit/test_single_pulse.cpp
     unit/test_rfi.cpp
     unit/test_timing.cpp
     unit/test_timing_fit.cpp

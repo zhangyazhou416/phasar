@@ -128,6 +128,8 @@ Standalone `psr*` executables (`apps/psr*.cpp` maps 1:1 to `bin/psr*`):
 | `psrprocess` | `pam`, `psrsh` | Dedisperse, scrunch (`-D -F -T -p -b`), baseline removal, JSON recipes |
 | `psrzap` | `paz`, `psrzap` | Automatic (`--median`, `--iqr`, `--sum-threshold`) and manual RFI excision |
 | `psrsmooth` | `psrsmooth` | Profile denoising: adaptive Fourier-domain (sinc) brick-wall filter with noise-band MSE cutoff, Gaussian or boxcar kernels, optional normalization, `-H` harmonic report |
+| `psrspa` | `spa` | Single-pulse analysis: per-subint flux (total / peak / phase window), giant-pulse detection (mean normalisation, factor threshold) and flux probability histogram |
+| `psrpca` | `psrpca` | PCA of a pulse stack: mean profile, eigenprofiles, eigenvalues/variance fractions and per-subint coefficients (subspace iteration + Jacobi) |
 | `psrmerge` / `psrsplit` | `psradd`, `psrsplit` | Concatenate or split archives in time or frequency |
 | `psrtoa` | `pat` | Fourier-domain (Taylor 1992) TOA measurement with pure C++ Polyco / tempo2-Chebyshev predictors |
 | `psrfit` | `tempo` fit step | Weighted Gauss-Newton fit of offset / F0 / F1 / DM corrections to TOAs (archives or `.tim` input) with sigma clipping and `.par` output |

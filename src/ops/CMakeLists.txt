@@ -8,6 +8,7 @@ add_library(phasar_ops
     baseline.cpp
     dm_search.cpp
     smooth.cpp
+    single_pulse.cpp
     combine.cpp
     pipeline.cpp
 )

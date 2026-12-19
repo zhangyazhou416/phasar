@@ -186,4 +186,16 @@ echo "  predict apply: OK"
 [ -s "$TEST_DIR/harmonics.txt" ]
 echo "  smooth: OK"
 
+# Step 9: single-pulse analysis (psrspa) and pulse-stack PCA (psrpca)
+"$BIN_DIR/psrspa" -q "$TEST_DIR/input.fits" -b 10 -g 2 > "$TEST_DIR/spa.txt"
+grep -q "pulses: 4" "$TEST_DIR/spa.txt"
+grep -q "histogram" "$TEST_DIR/spa.txt"
+"$BIN_DIR/psrpca" -q "$TEST_DIR/input.fits" -k 2 \
+    -o "$TEST_DIR/pca_profiles.txt" -c "$TEST_DIR/pca_coeffs.txt" \
+    > "$TEST_DIR/pca.txt"
+grep -q "total_variance" "$TEST_DIR/pca.txt"
+[ -s "$TEST_DIR/pca_profiles.txt" ]
+[ -s "$TEST_DIR/pca_coeffs.txt" ]
+echo "  single-pulse/PCA: OK"
+
 echo "INTEGRATION PASSED"
