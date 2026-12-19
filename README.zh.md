@@ -140,6 +140,9 @@ cpack -G TXZ   # 便携压缩包
 | `psrstability` | `psrstability` | 轮廓时间稳定性（逐子积分距平均轮廓的 RMS 偏差） |
 | `psrwhite` | `psrwhite` | 用 PCA 去除主导特征轮廓，白化数据 |
 | `psrmodel` | `psrmodel` | RVM 评估：将观测 PA 数据与旋转矢量模型对比 |
+| `psrdm` | `pdmp` | DM 网格搜索 + 可选折叠周期偏移搜索（--period-range / --period-step） |
+| `psrmtm` | `mtm` | 全偏振矩阵模板匹配测时（I 和 P=Q+iU 联合拟合，含 Q→I 耦合） |
+| `psrwt` | `psrwt` | 按 S/N 阈值重新加权子积分和通道 |
 | `psrpac` | `pac` | 偏振定标：从噪声二极管 CAL 数据估计接收机参数（差分相位、泄漏），用逆 Mueller 矩阵校正档案，可选通过标准源做通量定标 |
 | `psredit` | `psredit` | 修改元数据与状态（`dm`/`rm`/`name`/`freq`/`bw`/`state`/`scale` 等） |
 | `psrprocess` | `pam`, `psrsh` | 消色散、时/频/偏振/相位压缩（`-D -F -T -p -b`）、基线扣除、JSON 管线 |

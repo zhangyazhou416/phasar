@@ -143,6 +143,9 @@ Standalone `psr*` executables (`apps/psr*.cpp` maps 1:1 to `bin/psr*`):
 | `psrstability` | `psrstability` | Profile stability vs time (per-subint RMS deviation from mean) |
 | `psrwhite` | `psrwhite` | Whiten profiles by removing dominant PCA eigenprofiles |
 | `psrmodel` | `psrmodel` | RVM evaluation: compare observed PA data against the Rotating Vector Model |
+| `psrdm` | `pdmp` | DM grid search + optional folding-period offset sweep (`--period-range/--period-step`) |
+| `psrmtm` | `mtm` | Full-Stokes Matrix Template Matching TOA (joint I and P=Q+iU fit with Q→I coupling) |
+| `psrwt` | `psrwt` | Re-weight sub-integrations and channels by S/N threshold |
 | `psrpac` | `pac` | Polarisation calibration: estimate receiver parameters (differential phase, leakages) from noise-diode CAL data, correct archives with the inverse Mueller matrix, and optionally flux-calibrate with a standard source |
 | `psredit` | `psredit` | Edit metadata fields (`dm`, `rm`, `name`, `freq`, `bw`, `state`, `scale`, ...) |
 | `psrprocess` | `pam`, `psrsh` | Dedisperse, scrunch (`-D -F -T -p -b`), baseline removal, JSON recipes |
