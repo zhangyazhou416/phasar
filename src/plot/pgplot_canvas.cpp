@@ -85,7 +85,7 @@ PgplotCanvas::PgplotCanvas(const std::string& device, float width_inches, float 
         cpgscr(15, 0.25f, 0.28f, 0.33f); // Subtle grid/border
     } else {
         cpgscr(0, 1.00f, 1.00f, 1.00f);  // White paper background
-        cpgscr(1, 0.10f, 0.12f, 0.15f);  // Crisp dark charcoal ink
+        cpgscr(1, 0.00f, 0.00f, 0.00f);  // Pure black ink
         cpgscr(2, 0.82f, 0.18f, 0.18f);  // Publication crimson (L)
         cpgscr(4, 0.12f, 0.42f, 0.78f);  // Publication steel blue (V)
         cpgscr(15, 0.82f, 0.84f, 0.87f); // Light gray accent
@@ -128,16 +128,16 @@ void PgplotCanvas::set_colormap(Colormap cmap) {
 
 void PgplotCanvas::draw_box(const char* xopt, const char* yopt) {
     cpgsci(1);
-    cpgslw(2);
-    cpgsch(1.0f);
+    cpgslw(3);
+    cpgsch(1.15f);
     cpgbox(xopt, 0.0f, 0, yopt, 0.0f, 0);
 }
 
 void PgplotCanvas::draw_labels(std::string_view xlabel, std::string_view ylabel,
                                std::string_view title) {
     cpgsci(1);
-    cpgslw(2);
-    cpgsch(1.0f);
+    cpgslw(3);
+    cpgsch(1.2f);
     if (!xlabel.empty()) {
         std::string xl(xlabel);
         cpgmtxt("B", 2.5f, 0.5f, 0.5f, xl.c_str());
