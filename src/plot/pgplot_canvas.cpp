@@ -156,11 +156,11 @@ void PgplotCanvas::draw_title_banner(std::string_view banner) {
     cpgsave();
     cpgsvp(0.0f, 1.0f, 0.0f, 1.0f);
     cpgswin(0.0f, 1.0f, 0.0f, 1.0f);
-    cpgsci(1);
-    cpgslw(2);
-    cpgsch(1.05f);
+    cpgsci(15);
+    cpgslw(1);
+    cpgsch(0.80f);
     std::string text(banner);
-    cpgptxt(0.5f, 0.985f, 0.0f, 0.5f, text.c_str());
+    cpgptxt(0.5f, 0.995f, 0.0f, 0.5f, text.c_str());
     cpgunsa();
 }
 

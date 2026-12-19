@@ -229,7 +229,7 @@ void draw_polarization_plot(detail::PgplotCanvas& canvas, const Archive& view,
         }
         flush();
     }
-    canvas.draw_labels("", "P.A. (deg.)", "");
+    canvas.draw_labels("", "P.A. (deg.)", "Polarization");
 
     // -- Mid panel (50%–72%): Cropped on-pulse flux -------------------
     canvas.set_viewport(0.15f, 0.95f, 0.52f, 0.68f);
@@ -535,8 +535,6 @@ void render_archive(const Archive& arch, const PlotOptions& opt) {
     const std::string banner = opt.title.empty() ? default_banner(view) : opt.title;
 
     detail::PgplotCanvas canvas(device, opt.width_inches, opt.aspect, opt.dark_theme);
-    canvas.draw_title_banner(banner);
-
     switch (opt.kind) {
         case PlotKind::Profile:
             draw_profile_panel(canvas, view, 0.12f, 0.95f, 0.12f, 0.88f, "");
