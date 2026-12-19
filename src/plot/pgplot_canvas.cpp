@@ -78,7 +78,7 @@ PgplotCanvas::PgplotCanvas(const std::string& device, float width_inches, float 
 
     // Clean publication theme (light background) vs dark screen theme
     if (dark_theme_) {
-        cpgscr(0, 0.09f, 0.10f, 0.13f);  // Charcoal background
+        cpgscr(0, 0.00f, 0.00f, 0.00f);  // Pure black background
         cpgscr(1, 0.92f, 0.94f, 0.96f);  // Foreground text / axes / Stokes I
         cpgscr(2, 0.95f, 0.36f, 0.36f);  // Red (Linear pol L)
         cpgscr(4, 0.35f, 0.70f, 1.00f);  // Blue (Circular pol V)
@@ -88,7 +88,7 @@ PgplotCanvas::PgplotCanvas(const std::string& device, float width_inches, float 
         cpgscr(1, 0.00f, 0.00f, 0.00f);  // Pure black ink
         cpgscr(2, 0.82f, 0.18f, 0.18f);  // Publication crimson (L)
         cpgscr(4, 0.12f, 0.42f, 0.78f);  // Publication steel blue (V)
-        cpgscr(15, 0.82f, 0.84f, 0.87f); // Light gray accent
+        cpgscr(15, 0.90f, 0.91f, 0.92f); // Faint gray (info line)
     }
 
     cpgpage();
@@ -156,11 +156,11 @@ void PgplotCanvas::draw_title_banner(std::string_view banner) {
     cpgsave();
     cpgsvp(0.0f, 1.0f, 0.0f, 1.0f);
     cpgswin(0.0f, 1.0f, 0.0f, 1.0f);
-    cpgsci(15);
+    cpgsci(1);
     cpgslw(1);
-    cpgsch(0.80f);
+    cpgsch(1.1f);
     std::string text(banner);
-    cpgptxt(0.5f, 0.995f, 0.0f, 0.5f, text.c_str());
+    cpgptxt(0.5f, 0.965f, 0.0f, 0.5f, text.c_str());
     cpgunsa();
 }
 
