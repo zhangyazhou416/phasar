@@ -4,6 +4,8 @@ add_library(phasar_pol
     calibrator.cpp
     stokes.cpp
     faraday.cpp
+    reception.cpp
+    flux_cal.cpp
 )
 add_library(phasar::pol ALIAS phasar_pol)
 

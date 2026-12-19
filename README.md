@@ -130,6 +130,7 @@ Standalone `psr*` executables (`apps/psr*.cpp` maps 1:1 to `bin/psr*`):
 | `psrsp` | `psrsp` | Spectral power: total flux spectrum (flux vs frequency) and bin-by-bin spectral slope (weighted linear fit of amplitude vs frequency at every phase bin) |
 | `psrdnu` | `psrdnu` | Frequency-offset search: re-dedisperse at trial channel-frequency grids and find the offset that maximises the integrated S/N (equivalent to a fine DM search) |
 | `psrreslice` | `reslice` | Shift every profile by a constant phase offset (wraps ops::rotate_phase) |
+| `psrpac` | `pac` | Polarisation calibration: estimate receiver parameters (differential phase, leakages) from noise-diode CAL data, correct archives with the inverse Mueller matrix, and optionally flux-calibrate with a standard source |
 | `psredit` | `psredit` | Edit metadata fields (`dm`, `rm`, `name`, `freq`, `bw`, `state`, `scale`, ...) |
 | `psrprocess` | `pam`, `psrsh` | Dedisperse, scrunch (`-D -F -T -p -b`), baseline removal, JSON recipes |
 | `psrzap` | `paz`, `psrzap` | Automatic (`--median`, `--iqr`, `--sum-threshold`) and manual RFI excision |

@@ -127,6 +127,7 @@ cpack -G TXZ   # 便携压缩包
 | `psrsp` | `psrsp` | 频谱功率：总流谱（流量—频率）与逐相位箱频谱斜率（每相位箱子加权线性拟合振幅—频率） |
 | `psrdnu` | `psrdnu` | 频率偏移搜索：逐试验频率网格重新消色散后测积分 S/N，找出最优频率偏移（等价于细步 DM 搜索） |
 | `psrreslice` | `reslice` | 按固定相位偏移旋转所有子积分（包装 ops::rotate_phase） |
+| `psrpac` | `pac` | 偏振定标：从噪声二极管 CAL 数据估计接收机参数（差分相位、泄漏），用逆 Mueller 矩阵校正档案，可选通过标准源做通量定标 |
 | `psredit` | `psredit` | 修改元数据与状态（`dm`/`rm`/`name`/`freq`/`bw`/`state`/`scale` 等） |
 | `psrprocess` | `pam`, `psrsh` | 消色散、时/频/偏振/相位压缩（`-D -F -T -p -b`）、基线扣除、JSON 管线 |
 | `psrzap` | `paz`, `psrzap` | 自动（`--median`/`--iqr`/`--sum-threshold`）与手动 RFI 屏蔽 |

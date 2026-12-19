@@ -13,6 +13,7 @@ add_executable(phasar_unit_tests
     unit/test_archive_diff.cpp
     unit/test_spectral_power.cpp
     unit/test_frequency_offset.cpp
+    unit/test_reception.cpp
     unit/test_smooth.cpp
     unit/test_single_pulse.cpp
     unit/test_rfi.cpp
