@@ -11,6 +11,7 @@ add_executable(phasar_unit_tests
     unit/test_profile_stats.cpp
     unit/test_dynamic_spectrum.cpp
     unit/test_archive_diff.cpp
+    unit/test_spectral_power.cpp
     unit/test_smooth.cpp
     unit/test_single_pulse.cpp
     unit/test_rfi.cpp

@@ -217,4 +217,10 @@ echo "  flux: OK"
 grep -q "reduced_chisq = 0" "$TEST_DIR/diff.txt"
 echo "  diff: OK"
 
+# Step 13: spectral power (psrsp)
+"$BIN_DIR/psrsp" -q "$TEST_DIR/clean.ar" -o "$TEST_DIR/spec"
+grep -q "total_flux_spectrum" "$TEST_DIR/spec_total_flux.txt"
+grep -q "bin_flux_spectrum" "$TEST_DIR/spec_bin_flux.txt"
+echo "  spectral: OK"
+
 echo "INTEGRATION PASSED"

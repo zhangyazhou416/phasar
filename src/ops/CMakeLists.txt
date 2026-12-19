@@ -9,6 +9,7 @@ add_library(phasar_ops
     profile_stats.cpp
     dynamic_spectrum.cpp
     archive_diff.cpp
+    spectral_power.cpp
     dm_search.cpp
     smooth.cpp
     single_pulse.cpp
