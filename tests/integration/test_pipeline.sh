@@ -223,4 +223,11 @@ grep -q "total_flux_spectrum" "$TEST_DIR/spec_total_flux.txt"
 grep -q "bin_flux_spectrum" "$TEST_DIR/spec_bin_flux.txt"
 echo "  spectral: OK"
 
+# Step 14: frequency-offset search (psrdnu); needs nchan >= 2 so use
+# the zapped archive (before fscrunch).
+"$BIN_DIR/psrdnu" -q "$TEST_DIR/input.zap" -n 20 > "$TEST_DIR/freq_offset.txt"
+grep -q "frequency_offset" "$TEST_DIR/freq_offset.txt"
+[ "$(grep -vc '^#' "$TEST_DIR/freq_offset.txt")" -eq 20 ]
+echo "  dnu: OK"
+
 echo "INTEGRATION PASSED"

@@ -125,6 +125,7 @@ cpack -G TXZ   # 便携压缩包
 | `psrflux` | `psrflux` | 动态谱：逐（子积分，通道）轮廓对标准轮廓做互相关平移拟合与线性缩放/偏置拟合，输出带误差的 flux(t, f) |
 | `psrdiff` | `psrdiff` | 逐轮廓比较两个档案：约化卡方（可选按离脉冲噪声方差加权）、RMS/最大差异、按偏振/通道分解 |
 | `psrsp` | `psrsp` | 频谱功率：总流谱（流量—频率）与逐相位箱频谱斜率（每相位箱子加权线性拟合振幅—频率） |
+| `psrdnu` | `psrdnu` | 频率偏移搜索：逐试验频率网格重新消色散后测积分 S/N，找出最优频率偏移（等价于细步 DM 搜索） |
 | `psredit` | `psredit` | 修改元数据与状态（`dm`/`rm`/`name`/`freq`/`bw`/`state`/`scale` 等） |
 | `psrprocess` | `pam`, `psrsh` | 消色散、时/频/偏振/相位压缩（`-D -F -T -p -b`）、基线扣除、JSON 管线 |
 | `psrzap` | `paz`, `psrzap` | 自动（`--median`/`--iqr`/`--sum-threshold`）与手动 RFI 屏蔽 |
