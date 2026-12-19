@@ -8,6 +8,7 @@ add_library(phasar_ops
     baseline.cpp
     profile_stats.cpp
     dynamic_spectrum.cpp
+    archive_diff.cpp
     dm_search.cpp
     smooth.cpp
     single_pulse.cpp

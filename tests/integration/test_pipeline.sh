@@ -211,4 +211,10 @@ grep -q "isub ichan time(min) freq(MHz) flux flux_err" "$TEST_DIR/flux.ds"
 [ "$(grep -vc '^#' "$TEST_DIR/flux.ds")" -gt 0 ]
 echo "  flux: OK"
 
+# Step 12: profile difference (psrdiff)
+"$BIN_DIR/psrdiff" -q "$TEST_DIR/clean.ar" "$TEST_DIR/clean.ar" \
+    > "$TEST_DIR/diff.txt"
+grep -q "reduced_chisq = 0" "$TEST_DIR/diff.txt"
+echo "  diff: OK"
+
 echo "INTEGRATION PASSED"

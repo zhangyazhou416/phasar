@@ -123,6 +123,7 @@ cpack -G TXZ   # 便携压缩包
 | `psrinspect` | `vap`, `psrstat`, `vip` | 快速查看头信息、维度与物理状态（表格 / `--json`） |
 | `psrstat` | `psrstat` | 积分轮廓统计：S/N、峰值/相位、均值/RMS、离脉冲基线、流量、W10/W50/等效宽度 |
 | `psrflux` | `psrflux` | 动态谱：逐（子积分，通道）轮廓对标准轮廓做互相关平移拟合与线性缩放/偏置拟合，输出带误差的 flux(t, f) |
+| `psrdiff` | `psrdiff` | 逐轮廓比较两个档案：约化卡方（可选按离脉冲噪声方差加权）、RMS/最大差异、按偏振/通道分解 |
 | `psredit` | `psredit` | 修改元数据与状态（`dm`/`rm`/`name`/`freq`/`bw`/`state`/`scale` 等） |
 | `psrprocess` | `pam`, `psrsh` | 消色散、时/频/偏振/相位压缩（`-D -F -T -p -b`）、基线扣除、JSON 管线 |
 | `psrzap` | `paz`, `psrzap` | 自动（`--median`/`--iqr`/`--sum-threshold`）与手动 RFI 屏蔽 |
