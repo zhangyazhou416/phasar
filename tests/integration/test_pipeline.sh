@@ -252,7 +252,7 @@ echo "  period: OK"
 
 # Step 17: quick smoke-test the new small tools (existence check)
 for tool in psrover psrfix_single psrcull psrzap_periodic psrdiffdelay \
-            psrpol psr4th psrstability psrwhite; do
+            psrpol psr4th psrstability psrwhite psrmodel psrwt; do
     "$BIN_DIR/$tool" --help >/dev/null 2>&1
 done
 echo "  small-tools: OK"

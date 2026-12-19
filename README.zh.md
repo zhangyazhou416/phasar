@@ -139,6 +139,7 @@ cpack -G TXZ   # 便携压缩包
 | `psr4th` | `psr4th` | Stokes 四阶矩统计：PA/椭率直方图、交叉协方差 |
 | `psrstability` | `psrstability` | 轮廓时间稳定性（逐子积分距平均轮廓的 RMS 偏差） |
 | `psrwhite` | `psrwhite` | 用 PCA 去除主导特征轮廓，白化数据 |
+| `psrmodel` | `psrmodel` | RVM 评估：将观测 PA 数据与旋转矢量模型对比 |
 | `psrpac` | `pac` | 偏振定标：从噪声二极管 CAL 数据估计接收机参数（差分相位、泄漏），用逆 Mueller 矩阵校正档案，可选通过标准源做通量定标 |
 | `psredit` | `psredit` | 修改元数据与状态（`dm`/`rm`/`name`/`freq`/`bw`/`state`/`scale` 等） |
 | `psrprocess` | `pam`, `psrsh` | 消色散、时/频/偏振/相位压缩（`-D -F -T -p -b`）、基线扣除、JSON 管线 |
