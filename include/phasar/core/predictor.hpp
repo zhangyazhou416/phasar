@@ -28,6 +28,13 @@ struct PolycoRow {
     double ref_f0 = 0.0; // Hz
     double lgfiterr = 0.0;
     std::array<double, 15> coeff{};
+
+    // Fields of the TEMPO1 text header that have no PSRFITS POLYCO column
+    // (they are used by the text reader/writer only).
+    std::string psr_name; // pulsar name (leading 'J' stripped on output)
+    double dm = 0.0;      // dispersion measure (pc/cm^3)
+    double doppler = 0.0; // Doppler shift in TEMPO1 units of 1e-4
+    double utc = 0.0;     // reference time as HHMMSS.ss
 };
 
 /// Typed Archive extension holding TEMPO1 POLYCO table blocks.

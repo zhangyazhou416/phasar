@@ -158,6 +158,15 @@ void read_primary_hdu(fitsfile* fptr, Archive& arch) {
     if (auto chan_dm = read_key_dbl(fptr, "CHAN_DM")) {
         arch.state.dm = *chan_dm;
     }
+
+    // Telescope ITRF coordinates (PSRFITS ANT_X/Y/Z are in metres).
+    const auto ant_x = read_key_dbl(fptr, "ANT_X");
+    const auto ant_y = read_key_dbl(fptr, "ANT_Y");
+    const auto ant_z = read_key_dbl(fptr, "ANT_Z");
+    if (ant_x && ant_y && ant_z) {
+        arch.meta.antenna_xyz_km =
+            std::array<double, 3>{*ant_x / 1000.0, *ant_y / 1000.0, *ant_z / 1000.0};
+    }
 }
 
 void write_primary_hdu(fitsfile* fptr, const Archive& arch) {
@@ -173,6 +182,12 @@ void write_primary_hdu(fitsfile* fptr, const Archive& arch) {
     write_key_str(fptr, "OBSERVER", arch.meta.observer, "Observer name(s)");
     write_key_str(fptr, "PROJID",   arch.meta.project_id, "Project name");
     write_key_str(fptr, "TELESCOP", arch.meta.telescope, "Telescope name");
+    if (arch.meta.antenna_xyz_km) {
+        const auto& xyz = *arch.meta.antenna_xyz_km;
+        write_key_dbl(fptr, "ANT_X", xyz[0] * 1000.0, "[m] Antenna ITRF X-coordinate");
+        write_key_dbl(fptr, "ANT_Y", xyz[1] * 1000.0, "[m] Antenna ITRF Y-coordinate");
+        write_key_dbl(fptr, "ANT_Z", xyz[2] * 1000.0, "[m] Antenna ITRF Z-coordinate");
+    }
 
     if (arch.meta.receiver.has_value()) {
         const auto& r = *arch.meta.receiver;

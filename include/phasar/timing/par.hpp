@@ -24,6 +24,12 @@ struct ParFile {
     std::string ephem; ///< EPHEM value (informational)
     std::string site;  ///< SITE value (observatory code, if present)
 
+    /// Astrometry at POSEPOCH (defaults to PEPOCH when absent).
+    double posepoch_mjd = 0.0;
+    double pmra_mas_yr = 0.0;  ///< proper motion in RA, mas/yr (includes cos(dec))
+    double pmdec_mas_yr = 0.0; ///< proper motion in Dec, mas/yr
+    double px_mas = 0.0;       ///< parallax, mas
+
     /// Binary model: only the two Keplerian flavours used by most pulsars.
     enum class Binary { None, BT, ELL1 };
     Binary binary = Binary::None;

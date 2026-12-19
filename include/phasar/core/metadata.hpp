@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <optional>
 #include <string>
@@ -75,6 +76,11 @@ struct ObsMetadata {
     double dec_rad         = 0.0;
     double centre_freq_mhz = 0.0;
     double bandwidth_mhz   = 0.0;  // May be negative for descending channel frequencies
+
+    /// Telescope geocentric position in the ITRF, kilometres, read from the
+    /// PSRFITS PRIMARY keywords ANT_X/ANT_Y/ANT_Z (stored there in metres).
+    /// Absent when the file carries the '*' placeholder.
+    std::optional<std::array<double, 3>> antenna_xyz_km;
 
     std::optional<ReceiverInfo>   receiver;
     std::optional<BackendInfo>    backend;

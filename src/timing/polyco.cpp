@@ -80,7 +80,7 @@ const PolycoRow& PolycoPredictor::select_row(const MJD& epoch) const {
     return *best_row;
 }
 
-Phase PolycoPredictor::phase(const MJD& epoch, double /*freq_mhz*/) const {
+Phase PolycoPredictor::phase(const MJD& epoch, double freq_mhz) const {
     const PolycoRow& row = select_row(epoch);
 
     // Elapsed time since the row's reference epoch, in minutes (the natural
@@ -97,8 +97,22 @@ Phase PolycoPredictor::phase(const MJD& epoch, double /*freq_mhz*/) const {
     // Gross spin phase: f0 [turns/s] * 60 [s/min] * tm [min] = f0*60*tm turns.
     const double spin_turns = minutes_since_ref * row.ref_f0 * 60.0;
 
+    // Dispersion correction when the observation frequency differs from the
+    // polyco reference frequency (same expression as PSRCHIVE's
+    // polynomial::dispersion). PSRFITS POLYCO rows carry no DM column, so
+    // this is inactive (dm == 0) for predictors loaded from FITS tables.
+    double dispersion_turns = 0.0;
+    if (freq_mhz > 0.0 && row.dm != 0.0 && row.ref_freq > 0.0 &&
+        freq_mhz != row.ref_freq) {
+        const double dm_delay_secs =
+            row.dm / 2.41e-4 * (1.0 + row.doppler * 1.0e-4) *
+            (1.0 / (freq_mhz * freq_mhz) - 1.0 / (row.ref_freq * row.ref_freq));
+        dispersion_turns = -dm_delay_secs * spin_freq_hz(epoch, freq_mhz);
+    }
+
     Phase result;
-    const double total_turns = row.ref_phs + spin_turns + residual_turns;
+    const double total_turns =
+        row.ref_phs + spin_turns + residual_turns + dispersion_turns;
     result.turns = static_cast<int64_t>(std::floor(total_turns));
     result.frac = total_turns - static_cast<double>(result.turns);
     return result;

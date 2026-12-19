@@ -1,16 +1,19 @@
-// Timing-model evaluation and TEMPO1 polyco generation.
+// Timing-model evaluation, TEMPO1 polyco and tempo2-style ChebyModelSet
+// generation.
 //
 // The model follows the standard pulsar timing decomposition:
 //
-//   t_psr = t_UTC + (TAI-UTC) + 32.184 s        -> TT
-//         + (TDB-TT)(t)                        -> TDB coordinate time
-//         + (r_obs . n) / c                    -> Roemer (barycentric)
-//         - Delta_binary(t_psr)                -> Keplerian orbit
+//   t_psr (TDB) = t_UTC + clock + (TAI-UTC) + 32.184 s -> TT
+//               + (TDB-TT)(t)                          -> TDB coordinate time
+//               + (r_obs . n) / c                      -> Roemer (incl. PM,
+//                                                         parallax)
+//               - Shapiro                              -> solar Shapiro delay
+//               - t_dis(f)                             -> dispersion delay
+//               - Delta_binary(t_psr)                  -> Keplerian orbit
 //
 // where r_obs is the observatory's barycentric position (Earth from the
-// SPK ephemeris plus the site vector rotated from ITRF to ICRS) and n is
-// the unit vector toward the pulsar. The observed pulse phase is then the
-// Taylor expansion of the spin model about PEPOCH.
+// SPK ephemeris plus the site vector rotated from ITRF to ICRS with UT1 =
+// UTC + DUT1) and n is the unit vector toward the pulsar at the epoch.
 
 #include "phasar/timing/predict.hpp"
 
@@ -22,7 +25,10 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <fstream>
 #include <sstream>
+#include <time.h>
 
 namespace phasar::timing {
 
@@ -32,10 +38,17 @@ constexpr double kPi = 3.14159265358979323846264338328;
 constexpr double kTwoPi = 2.0 * kPi;
 constexpr double kDegToRad = kPi / 180.0;
 constexpr double kArcsecToRad = kDegToRad / 3600.0;
+constexpr double kMasToRad = kArcsecToRad / 1000.0;
 constexpr double kSpeedOfLightKmPerSec = 299792.458;
 /// J2000.0 TDB Julian date (ET epoch).
 constexpr double kJ2000Jd = 2451545.0;
 constexpr double kSecondsPerDay = 86400.0;
+/// Cold-plasma dispersion constant used by TEMPO/TEMPO2 (s MHz^2 pc^-1 cm^3
+/// in the form delay = DM / (2.41e-4 * f_MHz^2)).
+constexpr double kDispersionConstant = 2.41e-4;
+/// GM_sun / c^3 in seconds (tempo2 GM_C3) and one AU in light seconds.
+constexpr double kGmSunOverC3Sec = 4.925490947e-6;
+constexpr double kAuLightSeconds = 499.00478364;
 
 // ---------------------------------------------------------------------------
 // UTC -> TT: leap seconds. The table lists the MJD at which a new
@@ -113,15 +126,27 @@ Mat3 transpose(const Mat3& m) {
     return out;
 }
 
+double dot3(const std::array<double, 3>& a, const std::array<double, 3>& b) {
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+
+double norm3(const std::array<double, 3>& a) {
+    return std::sqrt(dot3(a, a));
+}
+
 /// Rotation from the terrestrial frame (ITRF) into the ICRS: Earth
-/// rotation (GAST), then nutation and precession (IAU 1976/1980,
-/// truncating nutation to its five largest terms, which is ample for a
-/// site vector: 0.1 arcsec of rotation is about 3 m at the Earth's
-/// surface).
-Mat3 itrf_to_icrs(double jd_utc) {
-    const double t = (jd_utc - 2451545.0) / 36525.0; // Julian centuries
+/// rotation (GAST) driven by UT1, then nutation and precession (IAU
+/// 1976/1980, truncating nutation to its five largest terms, which is
+/// ample for a site vector: 0.1 arcsec of rotation is about 3 m at the
+/// Earth's surface).
+Mat3 itrf_to_icrs(int64_t ut1_mjd_day, double ut1_day_fraction) {
+    // Split date arithmetic avoids quantising the rotation at the 47 us
+    // level of a plain double Julian date.
+    const double days_since_j2000 =
+        static_cast<double>(ut1_mjd_day - 10545) + (0.5 + ut1_day_fraction);
+    const double t = days_since_j2000 / 36525.0;  // Julian centuries
     // Mean sidereal time at Greenwich (IAU 1982), in degrees.
-    const double gmst_deg = 280.46061837 + 360.98564736629 * (jd_utc - 2451545.0) +
+    const double gmst_deg = 280.46061837 + 360.98564736629 * days_since_j2000 +
                             0.000387933 * t * t - t * t * t / 38710000.0;
     // Nutation (main terms) and mean obliquity.
     const double omega = (125.04452 - 1934.136261 * t) * kDegToRad;
@@ -149,82 +174,6 @@ Mat3 itrf_to_icrs(double jd_utc) {
     // r_J2000 = P^T N^T R3(GAST) r_ITRF.
     return multiply(multiply(transpose(precession), transpose(nutation)), earth_rotation);
 }
-
-} // namespace
-
-ObservatorySite site_by_name(std::string_view name) {
-    struct Entry {
-        const char* name;
-        const char* code;
-        double x_km, y_km, z_km;
-    };
-    // Geocentric ITRF coordinates from published observatory tables.
-    static constexpr Entry kSites[] = {
-        {"nanshan", "NS", 228.310702, 4631.922905, 4367.064059},
-        {"parkes", "PK", -4554.2315, 2816.7591, -3454.0363},
-        {"gbt", "GB", 882.589289, -4924.872368, 3943.729418},
-        {"fast", "FA", -1281.0892, 4726.9316, 4079.9650},
-        {"arecibo", "AO", 2390.487, -5564.730, 1994.721},
-        {"jodrell", "JB", 3822.608, -153.955, 5086.287},
-        {"effelsberg", "EF", 4033.944, 486.991, 4902.949},
-        {"parkes_", "PK", -4554.2315, 2816.7591, -3454.0363},
-    };
-    std::string lowered(name);
-    for (char& ch : lowered) {
-        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-    }
-    for (const Entry& entry : kSites) {
-        if (lowered == entry.name) {
-            return ObservatorySite{entry.code, entry.x_km, entry.y_km, entry.z_km};
-        }
-    }
-    return ObservatorySite{};
-}
-
-TimingModel::TimingModel(ParFile par, ObservatorySite site, const JplEphemeris& ephemeris)
-    : par_(std::move(par)), site_(std::move(site)), ephemeris_(&ephemeris) {
-    if (!site_.valid()) {
-        PHASAR_THROW(InvalidArgument, "TimingModel: unknown observatory '{}' (no coordinates)",
-                     site_.name);
-    }
-    const double cos_dec = std::cos(par_.dec_rad);
-    direction_ = {cos_dec * std::cos(par_.ra_rad), cos_dec * std::sin(par_.ra_rad),
-                  std::sin(par_.dec_rad)};
-}
-
-double TimingModel::binary_delay_seconds(double dt_days) const {
-    if (par_.binary == ParFile::Binary::None) {
-        return 0.0;
-    }
-    const double phase = kTwoPi * dt_days / par_.pb_days;
-    if (par_.binary == ParFile::Binary::ELL1) {
-        // Low-eccentricity limit: A1 [sin(w) cos(phi) + cos(w) sin(phi)]
-        // with tan(w) = eps1/eps2.
-        const double omega = std::atan2(par_.eps1, par_.eps2);
-        return par_.a1_lt_s *
-               (std::sin(omega) * std::cos(phase) + std::cos(omega) * std::sin(phase));
-    }
-    // BT: solve Kepler's equation, then project the orbit on the line of
-    // sight (Blandford & Teukolsky 1976).
-    double eccentric_anomaly = phase;
-    for (int iteration = 0; iteration < 20; ++iteration) {
-        const double f =
-            eccentric_anomaly - par_.eccentricity * std::sin(eccentric_anomaly) - phase;
-        const double f_prime = 1.0 - par_.eccentricity * std::cos(eccentric_anomaly);
-        const double step = f / f_prime;
-        eccentric_anomaly -= step;
-        if (std::fabs(step) < 1e-14) {
-            break;
-        }
-    }
-    const double sin_e = std::sin(eccentric_anomaly);
-    const double cos_e = std::cos(eccentric_anomaly);
-    return par_.a1_lt_s *
-           (std::sin(par_.om_rad) * (cos_e - par_.eccentricity) +
-            std::cos(par_.om_rad) * std::sqrt(1.0 - par_.eccentricity * par_.eccentricity) * sin_e);
-}
-
-namespace {
 
 /// Time split into an integer MJD day and a fractional day in [0, 1).
 /// Keeping the day integer avoids the 47 us quantisation that a plain
@@ -259,82 +208,397 @@ void add_seconds(SplitMjd& time, double seconds) {
     normalize(time);
 }
 
+/// Civil date "dd-Mmm-yy" for an MJD day (TEMPO1 polyco date field).
+std::string mjd_to_date_string(double mjd) {
+    const long long jdn = static_cast<long long>(std::floor(mjd)) + 2400001LL;
+    long long l = jdn + 68569LL;
+    const long long n = (4LL * l) / 146097LL;
+    l -= (146097LL * n + 3LL) / 4LL;
+    const long long i = (4000LL * (l + 1LL)) / 1461001LL;
+    l = l - (1461LL * i) / 4LL + 31LL;
+    const long long j = (80LL * l) / 2447LL;
+    const long long day = l - (2447LL * j) / 80LL;
+    l = j / 11LL;
+    const long long month = j + 2LL - 12LL * l;
+    const long long year = 100LL * (n - 49LL) + i + l;
+    static const char* kMonths[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                                    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+    char buffer[32];
+    const long long month_index =
+        (month >= 1 && month <= 12) ? month : 1;
+    std::snprintf(buffer, sizeof(buffer), "%02lld-%s-%02lld", day,
+                  kMonths[static_cast<int>(month_index) - 1], year % 100);
+    return buffer;
+}
+
+/// Reference time of day as the TEMPO1 HHMMSS.ss numeric field.
+double mjd_to_utc_number(double mjd) {
+    const double day_frac = mjd - std::floor(mjd);
+    double seconds = day_frac * kSecondsPerDay;
+    if (seconds < 0.0) seconds = 0.0;
+    const int hours = static_cast<int>(seconds / 3600.0);
+    seconds -= hours * 3600.0;
+    const int minutes = static_cast<int>(seconds / 60.0);
+    seconds -= minutes * 60.0;
+    return hours * 10000.0 + minutes * 100.0 + seconds;
+}
+
 } // namespace
 
+// ---------------------------------------------------------------------------
+// Observatory database and clock table
+// ---------------------------------------------------------------------------
+
+ObservatorySite site_by_name(std::string_view name) {
+    struct Entry {
+        const char* name;
+        const char* code;
+        double x_km, y_km, z_km;
+    };
+    // Geocentric ITRF coordinates from published observatory tables.
+    static constexpr Entry kSites[] = {
+        {"nanshan", "NS", 228.310702, 4631.922905, 4367.064059},
+        {"parkes", "PK", -4554.2315, 2816.7591, -3454.0363},
+        {"gbt", "GB", 882.589289, -4924.872368, 3943.729418},
+        {"fast", "FA", -1281.0892, 4726.9316, 4079.9650},
+        {"arecibo", "AO", 2390.487, -5564.730, 1994.721},
+        {"jodrell", "JB", 3822.608, -153.955, 5086.287},
+        {"effelsberg", "EF", 4033.944, 486.991, 4902.949},
+        {"parkes_", "PK", -4554.2315, 2816.7591, -3454.0363},
+    };
+    std::string lowered(name);
+    for (char& ch : lowered) {
+        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    }
+    for (const Entry& entry : kSites) {
+        std::string code(entry.code);
+        for (char& ch : code) {
+            ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        }
+        if (lowered == entry.name || lowered == code) {
+            return ObservatorySite{entry.code, entry.x_km, entry.y_km, entry.z_km};
+        }
+    }
+    return ObservatorySite{};
+}
+
+ObservatorySite site_for_archive(const Archive& archive) {
+    const ObservatorySite builtin = site_by_name(archive.meta.telescope);
+    if (archive.meta.antenna_xyz_km) {
+        ObservatorySite site;
+        site.name = builtin.valid()
+                        ? builtin.name
+                        : (archive.meta.telescope.empty() ? "XYZ" : archive.meta.telescope);
+        site.x_km = (*archive.meta.antenna_xyz_km)[0];
+        site.y_km = (*archive.meta.antenna_xyz_km)[1];
+        site.z_km = (*archive.meta.antenna_xyz_km)[2];
+        return site;
+    }
+    return builtin;
+}
+
+ClockTable ClockTable::from_file(const std::filesystem::path& path) {
+    std::ifstream in(path);
+    if (!in.is_open()) {
+        PHASAR_THROW(IoError, "Cannot open clock correction file '{}'", path.string());
+    }
+    ClockTable table;
+    std::string line;
+    int line_number = 0;
+    while (std::getline(in, line)) {
+        ++line_number;
+        if (!line.empty() && line.back() == '\r') {
+            line.pop_back();
+        }
+        const std::size_t first = line.find_first_not_of(" \t");
+        if (first == std::string::npos || line[first] == '#') {
+            continue;
+        }
+        std::istringstream stream(line.substr(first));
+        double mjd = 0.0;
+        double correction = 0.0;
+        if (!(stream >> mjd >> correction)) {
+            PHASAR_THROW(InvalidArgument,
+                         "clock file '{}': malformed line {} ('{}')",
+                         path.string(), line_number, line);
+        }
+        table.points_.emplace_back(mjd, correction);
+    }
+    std::sort(table.points_.begin(), table.points_.end(),
+              [](const auto& a, const auto& b) { return a.first < b.first; });
+    if (table.points_.empty()) {
+        PHASAR_THROW(InvalidArgument, "clock file '{}' contains no data points",
+                     path.string());
+    }
+    return table;
+}
+
+double ClockTable::correction_seconds(double mjd) const {
+    if (points_.empty()) {
+        return 0.0;
+    }
+    if (mjd <= points_.front().first) {
+        return points_.front().second;
+    }
+    if (mjd >= points_.back().first) {
+        return points_.back().second;
+    }
+    const auto it = std::lower_bound(
+        points_.begin(), points_.end(), mjd,
+        [](const std::pair<double, double>& point, double value) {
+            return point.first < value;
+        });
+    const auto& right = *it;
+    const auto& left = *(it - 1);
+    const double span = right.first - left.first;
+    if (!(span > 0.0)) {
+        return left.second;
+    }
+    const double fraction = (mjd - left.first) / span;
+    return left.second + fraction * (right.second - left.second);
+}
+
+// ---------------------------------------------------------------------------
+// Timing model
+// ---------------------------------------------------------------------------
+
+TimingModel::TimingModel(ParFile par, ObservatorySite site,
+                         const JplEphemeris& ephemeris, TimingModelOptions options)
+    : par_(std::move(par)),
+      site_(std::move(site)),
+      ephemeris_(&ephemeris),
+      options_(options) {
+    if (!site_.valid()) {
+        PHASAR_THROW(InvalidArgument, "TimingModel: unknown observatory '{}' (no coordinates)",
+                     site_.name);
+    }
+    posepoch_mjd_ = par_.posepoch_mjd > 0.0 ? par_.posepoch_mjd : par_.pepoch_mjd;
+
+    const double ca = std::cos(par_.ra_rad);
+    const double sa = std::sin(par_.ra_rad);
+    const double cd = std::cos(par_.dec_rad);
+    const double sd = std::sin(par_.dec_rad);
+    direction0_ = {ca * cd, sa * cd, sd};
+
+    // Proper-motion velocity of the unit direction vector, rad per Julian
+    // century (mas/yr * 100 yr/century converted to radians). The PMRA
+    // parameter already includes the cos(dec) factor.
+    if (options_.apply_proper_motion &&
+        (par_.pmra_mas_yr != 0.0 || par_.pmdec_mas_yr != 0.0)) {
+        const double convert = kMasToRad * 100.0;
+        direction_velocity_[0] =
+            convert * (-par_.pmra_mas_yr * sa - par_.pmdec_mas_yr * ca * sd);
+        direction_velocity_[1] =
+            convert * (par_.pmra_mas_yr * ca - par_.pmdec_mas_yr * sa * sd);
+        direction_velocity_[2] = convert * (par_.pmdec_mas_yr * cd);
+    }
+}
+
+std::array<double, 3> TimingModel::direction_at(double tdb_mjd) const {
+    const double centuries = (tdb_mjd - posepoch_mjd_) / 36525.0;
+    std::array<double, 3> direction{
+        direction0_[0] + centuries * direction_velocity_[0],
+        direction0_[1] + centuries * direction_velocity_[1],
+        direction0_[2] + centuries * direction_velocity_[2]};
+    const double length = norm3(direction);
+    if (length > 0.0) {
+        for (double& value : direction) value /= length;
+    }
+    return direction;
+}
+
+double TimingModel::binary_delay_seconds(double dt_days) const {
+    if (par_.binary == ParFile::Binary::None) {
+        return 0.0;
+    }
+    const double phase = kTwoPi * dt_days / par_.pb_days;
+    if (par_.binary == ParFile::Binary::ELL1) {
+        // Low-eccentricity limit: A1 [sin(w) cos(phi) + cos(w) sin(phi)]
+        // with tan(w) = eps1/eps2.
+        const double omega = std::atan2(par_.eps1, par_.eps2);
+        return par_.a1_lt_s *
+               (std::sin(omega) * std::cos(phase) + std::cos(omega) * std::sin(phase));
+    }
+    // BT: solve Kepler's equation, then project the orbit on the line of
+    // sight (Blandford & Teukolsky 1976).
+    double eccentric_anomaly = phase;
+    for (int iteration = 0; iteration < 20; ++iteration) {
+        const double f =
+            eccentric_anomaly - par_.eccentricity * std::sin(eccentric_anomaly) - phase;
+        const double f_prime = 1.0 - par_.eccentricity * std::cos(eccentric_anomaly);
+        const double step = f / f_prime;
+        eccentric_anomaly -= step;
+        if (std::fabs(step) < 1e-14) {
+            break;
+        }
+    }
+    const double sin_e = std::sin(eccentric_anomaly);
+    const double cos_e = std::cos(eccentric_anomaly);
+    return par_.a1_lt_s *
+           (std::sin(par_.om_rad) * (cos_e - par_.eccentricity) +
+            std::cos(par_.om_rad) * std::sqrt(1.0 - par_.eccentricity * par_.eccentricity) *
+                sin_e);
+}
+
+double TimingModel::dispersion_delay_seconds(double freq_mhz) const {
+    if (freq_mhz <= 0.0 || par_.dm == 0.0) {
+        return 0.0;
+    }
+    return par_.dm / (kDispersionConstant * freq_mhz * freq_mhz);
+}
+
+double TimingModel::dispersion_phase_constant() const {
+    // Phase contribution of the dispersion delay: -F0 * t_dis(f)
+    // = (-F0 * DM / 2.41e-4) / f_MHz^2 turns.
+    return -par_.f0_hz * par_.dm / kDispersionConstant;
+}
+
+std::pair<int64_t, double> TimingModel::arrival_tdb_split(const MJD& utc,
+                                                          bool subtract_binary,
+                                                          bool subtract_dispersion,
+                                                          double freq_mhz) const {
+    SplitMjd time = split_mjd(utc);
+
+    // Optional observatory clock correction (raw clock -> UTC).
+    if (options_.clock != nullptr && !options_.clock->empty()) {
+        add_seconds(time, options_.clock->correction_seconds(
+                              static_cast<double>(time.day) + time.frac));
+    }
+
+    const int mjd_day = static_cast<int>(time.day);
+    const double utc_jd = static_cast<double>(time.day) + time.frac + 2400000.5;
+    const double tt_jd =
+        utc_jd + (tai_minus_utc_seconds(mjd_day) + 32.184) / kSecondsPerDay;
+
+    // UT1 = UTC + DUT1 drives the Earth rotation and the topocentric TDB
+    // term.
+    SplitMjd ut1 = time;
+    add_seconds(ut1, options_.dut1_seconds);
+
+    const double u_km = std::hypot(site_.x_km, site_.y_km);
+    const double v_km = site_.z_km;
+    const double east_longitude = std::atan2(site_.y_km, site_.x_km);
+    const double tdb_minus_tt =
+        tdb_minus_tt_seconds(tt_jd, ut1.frac, east_longitude, u_km, v_km);
+
+    add_seconds(time, tai_minus_utc_seconds(mjd_day) + 32.184 + tdb_minus_tt);
+
+    // Planetary positions at the barycentric TDB epoch. The absolute JD has
+    // 47 us resolution, which corresponds to ~1 m of Earth motion.
+    const double tdb_jd = static_cast<double>(time.day) + time.frac + 2400000.5;
+    const auto earth = ephemeris_->position_of(JplBody::Earth, tdb_jd);
+    const auto sun = ephemeris_->position_of(JplBody::Sun, tdb_jd);
+
+    const Mat3 rotation = itrf_to_icrs(ut1.day, ut1.frac);
+    const std::array<double, 3> site_local{site_.x_km, site_.y_km, site_.z_km};
+    const std::array<double, 3> site_eci = multiply(rotation, site_local);
+    const std::array<double, 3> observatory{earth[0] + site_eci[0], earth[1] + site_eci[1],
+                                            earth[2] + site_eci[2]};
+
+    const double tdb_mjd = static_cast<double>(time.day) + time.frac;
+    const std::array<double, 3> direction = direction_at(tdb_mjd);
+
+    std::array<double, 3> observatory_ltsec;
+    for (int k = 0; k < 3; ++k) {
+        observatory_ltsec[static_cast<std::size_t>(k)] =
+            observatory[static_cast<std::size_t>(k)] / kSpeedOfLightKmPerSec;
+    }
+
+    const double rcos = dot3(direction, observatory_ltsec);
+    const double rr = dot3(observatory_ltsec, observatory_ltsec);
+    double roemer_sec = rcos;
+
+    // Annual timing parallax (tempo2 expression): -0.5 * PX * (r^2 - (n.r)^2) / AU.
+    if (options_.apply_parallax && par_.px_mas != 0.0) {
+        const double px_rad = par_.px_mas * kMasToRad;
+        roemer_sec += -0.5 * px_rad * (rr - rcos * rcos) / kAuLightSeconds;
+    }
+
+    // Solar-system Shapiro delay (Sun positioned from the SPK ephemeris).
+    double shapiro_sec = 0.0;
+    if (options_.include_shapiro) {
+        const std::array<double, 3> sun_to_obs{
+            observatory[0] - sun[0], observatory[1] - sun[1], observatory[2] - sun[2]};
+        const double distance_km = norm3(sun_to_obs);
+        if (distance_km > 0.0) {
+            const double ctheta = dot3(direction, sun_to_obs) / distance_km;
+            const double arg =
+                (distance_km / JplEphemeris::au_km()) * (1.0 + ctheta);
+            if (arg > 1e-15) {
+                shapiro_sec = -2.0 * kGmSunOverC3Sec * std::log(arg);
+            } else {
+                shapiro_sec = -2.0 * kGmSunOverC3Sec * std::log(1e-15);
+            }
+        }
+    }
+
+    add_seconds(time, roemer_sec - shapiro_sec);
+
+    if (subtract_binary && par_.binary != ParFile::Binary::None) {
+        const SplitMjd binary_epoch =
+            par_.binary == ParFile::Binary::BT
+                ? split_mjd(MJD::from_double_days(par_.t0_mjd))
+                : split_mjd(MJD::from_double_days(par_.tasc_mjd));
+        const double dt_days =
+            static_cast<double>(time.day - binary_epoch.day) + (time.frac - binary_epoch.frac);
+        add_seconds(time, -binary_delay_seconds(dt_days));
+    }
+
+    if (subtract_dispersion && freq_mhz > 0.0) {
+        add_seconds(time, -dispersion_delay_seconds(freq_mhz));
+    }
+    return {time.day, time.frac};
+}
+
 double TimingModel::barycentric_tdb_jd(const MJD& utc) const {
-    // See barycentric_tdb_split for the precision-preserving computation;
-    // this convenience accessor returns a plain JD (47 us resolution).
     const auto tdb = barycentric_tdb_split(utc);
     return static_cast<double>(tdb.first) + tdb.second + 2400000.5;
 }
 
 std::pair<int64_t, double> TimingModel::barycentric_tdb_split(const MJD& utc) const {
-    SplitMjd time = split_mjd(utc);
-
-    // UTC -> TT -> TDB: leap seconds + 32.184 s, then the Fairhead series
-    // (clock offsets at the millisecond level do not need the split).
-    const int mjd_day = static_cast<int>(time.day);
-    const double utc_jd = static_cast<double>(time.day) + time.frac + 2400000.5;
-    const double tt_jd = utc_jd + (tai_minus_utc_seconds(mjd_day) + 32.184) / kSecondsPerDay;
-
-    const double u_km = std::hypot(site_.x_km, site_.y_km);
-    const double v_km = site_.z_km;
-    const double east_longitude = std::atan2(site_.y_km, site_.x_km);
-    const double tdb_minus_tt = tdb_minus_tt_seconds(tt_jd, time.frac, east_longitude, u_km, v_km);
-
-    add_seconds(time, tai_minus_utc_seconds(mjd_day) + 32.184 + tdb_minus_tt);
-
-    // The ephemeris and the Roemer delay need the absolute TDB epoch as a
-    // Julian date; compute ET from the split to keep sub-microsecond
-    // resolution (JD day is exact, fraction stays small).
-    auto ephemeris_state = [&](JplBody body) {
-        const double jd_day = static_cast<double>(time.day) + 2400000.0;
-        const double jd_frac = time.frac + 0.5;
-        const double et = (jd_day - kJ2000Jd) * kSecondsPerDay + jd_frac * kSecondsPerDay;
-        return ephemeris_->position_of(body, et / kSecondsPerDay + kJ2000Jd);
-    };
-    const auto earth = ephemeris_state(JplBody::Earth);
-    const Mat3 rotation = itrf_to_icrs(static_cast<double>(time.day) + time.frac + 2400000.5);
-    const std::array<double, 3> site_local{site_.x_km, site_.y_km, site_.z_km};
-    const std::array<double, 3> site_eci = multiply(rotation, site_local);
-    const std::array<double, 3> observatory{earth[0] + site_eci[0], earth[1] + site_eci[1],
-                                            earth[2] + site_eci[2]};
-    const double roemer_sec = (observatory[0] * direction_[0] + observatory[1] * direction_[1] +
-                               observatory[2] * direction_[2]) /
-                              kSpeedOfLightKmPerSec;
-
-    add_seconds(time, roemer_sec);
-    if (par_.binary != ParFile::Binary::None) {
-        const SplitMjd binary_epoch = par_.binary == ParFile::Binary::BT
-                                          ? split_mjd(MJD::from_double_days(par_.t0_mjd))
-                                          : split_mjd(MJD::from_double_days(par_.tasc_mjd));
-        const double dt_days =
-            static_cast<double>(time.day - binary_epoch.day) + (time.frac - binary_epoch.frac);
-        add_seconds(time, -binary_delay_seconds(dt_days));
-    }
-    return {time.day, time.frac};
+    return arrival_tdb_split(utc, true, false, 0.0);
 }
 
-double TimingModel::observed_phase_turns(const MJD& utc) const {
-    const auto tdb = barycentric_tdb_split(utc);
-    const double pepoch_day = static_cast<double>(std::floor(par_.pepoch_mjd));
+double TimingModel::observed_phase_turns(const MJD& utc, double freq_mhz) const {
+    const auto tdb = arrival_tdb_split(utc, true, true, freq_mhz);
+    const double pepoch_day = std::floor(par_.pepoch_mjd);
     const double pepoch_frac = par_.pepoch_mjd - pepoch_day;
     // Seconds since PEPOCH, computed from the split so the large integer
     // day count is cancelled exactly.
-    const double seconds = (static_cast<double>(tdb.first) - pepoch_day) * kSecondsPerDay +
-                           (tdb.second - pepoch_frac) * kSecondsPerDay;
+    const double seconds =
+        (static_cast<double>(tdb.first) - pepoch_day) * kSecondsPerDay +
+        (tdb.second - pepoch_frac) * kSecondsPerDay;
     return par_.f0_hz * seconds + 0.5 * par_.f1 * seconds * seconds +
            (1.0 / 6.0) * par_.f2 * seconds * seconds * seconds +
            (1.0 / 24.0) * par_.f3 * seconds * seconds * seconds * seconds;
 }
 
-double TimingModel::observed_frequency_hz(const MJD& utc) const {
+double TimingModel::observed_frequency_hz(const MJD& utc, double freq_mhz) const {
     constexpr double kDeltaSeconds = 0.5;
     auto shifted = [&](double offset_seconds) {
-        return observed_phase_turns(utc.add_seconds(offset_seconds));
+        return observed_phase_turns(utc.add_seconds(offset_seconds), freq_mhz);
     };
     return (shifted(kDeltaSeconds) - shifted(-kDeltaSeconds)) / (2.0 * kDeltaSeconds);
 }
+
+double TimingModel::barycentric_frequency_hz(const MJD& utc) const {
+    // Spin frequency at the barycentric epoch from the Taylor expansion
+    // (geometric delay excluded; this is the SSB-frame rotation rate used
+    // for the TEMPO1 Doppler header column).
+    const auto tdb = arrival_tdb_split(utc, false, false, 0.0);
+    const double pepoch_day = std::floor(par_.pepoch_mjd);
+    const double pepoch_frac = par_.pepoch_mjd - pepoch_day;
+    const double seconds =
+        (static_cast<double>(tdb.first) - pepoch_day) * kSecondsPerDay +
+        (tdb.second - pepoch_frac) * kSecondsPerDay;
+    return par_.f0_hz + par_.f1 * seconds +
+           0.5 * par_.f2 * seconds * seconds +
+           (1.0 / 6.0) * par_.f3 * seconds * seconds * seconds;
+}
+
+// ---------------------------------------------------------------------------
+// TEMPO1 polyco generation
+// ---------------------------------------------------------------------------
 
 std::vector<PolycoRow> generate_polyco(const TimingModel& model, const MJD& start_mjd,
                                        const MJD& end_mjd, const PolycoOptions& options) {
@@ -369,10 +633,10 @@ std::vector<PolycoRow> generate_polyco(const TimingModel& model, const MJD& star
         // is fitted to a few hundred points, which keeps the residual at
         // the numerical floor.
         const MJD mid = MJD::from_double_days(mid_days);
-        const double phase_mid = model.observed_phase_turns(mid);
+        const double phase_mid = model.observed_phase_turns(mid, options.ref_freq_mhz);
         const double n0 = std::floor(phase_mid);
         const double ref_frac = phase_mid - n0;
-        const double f0_ref = model.observed_frequency_hz(mid);
+        const double f0_ref = model.observed_frequency_hz(mid, options.ref_freq_mhz);
 
         // Fit the residual about the linear prediction by projecting onto
         // Chebyshev polynomials at their nodes (an exact, well-conditioned
@@ -387,7 +651,8 @@ std::vector<PolycoRow> generate_polyco(const TimingModel& model, const MJD& star
             const double tm = x * half_span_minutes;
             const MJD epoch = MJD::from_double_days(mid_days + tm / (24.0 * 60.0));
             residuals[static_cast<std::size_t>(sample)] =
-                (model.observed_phase_turns(epoch) - n0) - (ref_frac + f0_ref * 60.0 * tm);
+                (model.observed_phase_turns(epoch, options.ref_freq_mhz) - n0) -
+                (ref_frac + f0_ref * 60.0 * tm);
         }
         auto chebyshev_at = [kNodes](int order, int sample) {
             return std::cos(order * kPi * (sample + 0.5) / static_cast<double>(kNodes));
@@ -401,6 +666,21 @@ std::vector<PolycoRow> generate_polyco(const TimingModel& model, const MJD& star
             cheb[static_cast<std::size_t>(k)] =
                 (k == 0 ? sum : 2.0 * sum) / static_cast<double>(kNodes);
         }
+
+        // RMS of the polynomial fit (used for the TEMPO1 log-residual
+        // header column, log10 of the phase RMS in turns).
+        double rms_squared = 0.0;
+        for (int sample = 0; sample < kNodes; ++sample) {
+            double fitted = 0.0;
+            for (int k = 0; k < ncoef; ++k) {
+                fitted += cheb[static_cast<std::size_t>(k)] * chebyshev_at(k, sample);
+            }
+            const double difference =
+                fitted - residuals[static_cast<std::size_t>(sample)];
+            rms_squared += difference * difference;
+        }
+        const double rms_turns =
+            std::sqrt(rms_squared / static_cast<double>(kNodes));
 
         // Convert sum_k cheb[k] T_k(x) into sum_d mono[d] x^d.
         std::vector<std::vector<double>> mono(
@@ -429,18 +709,23 @@ std::vector<PolycoRow> generate_polyco(const TimingModel& model, const MJD& star
         }
 
         PolycoRow row;
-        row.date_pro = "phasar";
+        row.psr_name = model.par().name;
+        row.date_pro = mjd_to_date_string(mid_days);
         row.polyver = "tempo1";
+        row.utc = mjd_to_utc_number(mid_days);
         row.nspan = static_cast<int16_t>(options.nspan_minutes);
         row.ncoef = static_cast<int16_t>(ncoef);
         row.npblk = 1;
         row.nsite = model.site().name;
         row.ref_freq = options.ref_freq_mhz;
+        row.dm = model.par().dm;
         row.pred_phs = 0.0;
         row.ref_mjd = mid_days;
         row.ref_phs = ref_frac;
         row.ref_f0 = f0_ref;
-        row.lgfiterr = 0.0;
+        row.lgfiterr = std::log10(std::max(rms_turns, 1e-300));
+        const double f_bary = model.barycentric_frequency_hz(mid);
+        row.doppler = (f_bary - f0_ref) / f0_ref * 1.0e4;
         for (int k = 0; k < ncoef; ++k) {
             // Convert from the normalised variable x = tm / half-span back
             // to powers of tm in minutes.
@@ -449,6 +734,176 @@ std::vector<PolycoRow> generate_polyco(const TimingModel& model, const MJD& star
                 std::pow(half_span_minutes, static_cast<double>(k));
         }
         rows.push_back(row);
+    }
+    return rows;
+}
+
+std::string format_polyco_text(const std::vector<PolycoRow>& rows) {
+    std::ostringstream out;
+    for (const PolycoRow& row : rows) {
+        // TEMPO1 header line 1: name, date, UTC, reference MJD, DM,
+        // Doppler shift, log residual. A leading 'J' is stripped from the
+        // pulsar name as TEMPO does.
+        std::string name = row.psr_name.empty() ? row.nsite : row.psr_name;
+        if (!name.empty() && name[0] == 'J') {
+            name.erase(0, 1);
+        }
+        const double utc = row.utc != 0.0 ? row.utc : mjd_to_utc_number(row.ref_mjd);
+        char line[192];
+        std::snprintf(line, sizeof(line), "%-10.10s %9.9s %11.2f %20.11f %21.6f %6.3f %7.3f\n",
+                      name.c_str(), row.date_pro.c_str(), utc, row.ref_mjd, row.dm,
+                      row.doppler, row.lgfiterr);
+        out << line;
+        // Header line 2: reference phase, F0, site, span, ncoef, frequency,
+        // binary phase pair.
+        std::snprintf(line, sizeof(line), "%20.6f %18.12f %5s %5d %5d %10.3f %16s\n", row.ref_phs,
+                      row.ref_f0, row.nsite.c_str(), static_cast<int>(row.nspan),
+                      static_cast<int>(row.ncoef), row.ref_freq, "0.000000 0.00000");
+        out << line;
+        for (int k = 0; k < row.ncoef; ++k) {
+            std::snprintf(line, sizeof(line), "%25.17e", row.coeff[static_cast<std::size_t>(k)]);
+            out << line;
+            if ((k + 1) % 3 == 0) {
+                out << '\n';
+            }
+        }
+        if (row.ncoef % 3 != 0) {
+            out << '\n';
+        }
+    }
+    return out.str();
+}
+
+std::vector<PolycoRow> parse_polyco_text(std::string_view text) {
+    std::vector<std::string> lines;
+    {
+        std::istringstream stream{std::string(text)};
+        std::string line;
+        while (std::getline(stream, line)) {
+            if (!line.empty() && line.back() == '\r') {
+                line.pop_back();
+            }
+            lines.push_back(line);
+        }
+    }
+
+    // Detect tempo2's "TEMPO2: POLYCO TEMPO1 emulation" layout (one field
+    // per line, coefficients one per line).
+    auto trim = [](const std::string& value) {
+        const std::size_t first = value.find_first_not_of(" \t");
+        if (first == std::string::npos) return std::string();
+        const std::size_t last = value.find_last_not_of(" \t");
+        return value.substr(first, last - first + 1);
+    };
+    auto parse_double = [&](const std::string& value, const char* context) {
+        try {
+            return std::stod(trim(value));
+        } catch (const std::exception&) {
+            PHASAR_THROW(InvalidArgument, "polyco: cannot parse '{}' in {}", value, context);
+        }
+    };
+
+    std::vector<PolycoRow> rows;
+    std::size_t index = 0;
+    while (index < lines.size()) {
+        if (trim(lines[index]).empty()) {
+            ++index;
+            continue;
+        }
+        if (trim(lines[index]) == "TEMPO2: POLYCO TEMPO1 emulation") {
+            ++index;
+            while (index + 13 < lines.size()) {
+                if (trim(lines[index]).empty()) {
+                    ++index;
+                    continue;
+                }
+                PolycoRow row;
+                row.psr_name = trim(lines[index]);
+                row.date_pro = trim(lines[index + 1]);
+                row.utc = parse_double(lines[index + 2], "utc");
+                row.ref_mjd = parse_double(lines[index + 3], "ref_mjd");
+                row.dm = parse_double(lines[index + 4], "dm");
+                row.doppler = parse_double(lines[index + 5], "doppler");
+                row.lgfiterr = parse_double(lines[index + 6], "rms");
+                row.ref_phs = parse_double(lines[index + 7], "ref_phs");
+                row.ref_f0 = parse_double(lines[index + 8], "f0");
+                row.nsite = trim(lines[index + 9]);
+                row.nspan = static_cast<int16_t>(
+                    std::stoi(trim(lines[index + 10])));
+                row.ncoef = static_cast<int16_t>(
+                    std::stoi(trim(lines[index + 11])));
+                row.ref_freq = parse_double(lines[index + 12], "freq");
+                row.npblk = 1;
+                index += 14;  // skip bin phase line
+                for (int k = 0; k < row.ncoef; ++k) {
+                    if (index >= lines.size()) {
+                        PHASAR_THROW(InvalidArgument,
+                                     "polyco: truncated coefficients (expected {})",
+                                     static_cast<int>(row.ncoef));
+                    }
+                    row.coeff[static_cast<std::size_t>(k)] =
+                        parse_double(lines[index++], "coefficient");
+                }
+                rows.push_back(row);
+            }
+            break;
+        }
+
+        // Classic two-line header.
+        const std::string& line1 = lines[index++];
+        char name[32] = {0}, date[32] = {0};
+        double utc = 0.0, ref_mjd = 0.0, dm = 0.0, doppler = 0.0, rms = 0.0;
+        const int tokens1 =
+            std::sscanf(line1.c_str(), "%31s %31s %lf %lf %lf %lf %lf", name, date, &utc,
+                        &ref_mjd, &dm, &doppler, &rms);
+        if (tokens1 < 4) {
+            PHASAR_THROW(InvalidArgument, "polyco: malformed header line '{}'", line1);
+        }
+        while (index < lines.size() && trim(lines[index]).empty()) {
+            ++index;
+        }
+        if (index >= lines.size()) {
+            PHASAR_THROW(InvalidArgument, "polyco: missing second header line");
+        }
+        const std::string& line2 = lines[index++];
+        double ref_phs = 0.0, f0 = 0.0, freq = 0.0;
+        char site[32] = {0}, binary_phase[64] = {0};
+        int nspan = 0, ncoef = 0;
+        const int tokens2 = std::sscanf(line2.c_str(), "%lf %lf %31s %d %d %lf %63[^\n]", &ref_phs,
+                                        &f0, site, &nspan, &ncoef, &freq, binary_phase);
+        if (tokens2 < 6 || ncoef < 1 || ncoef > 15) {
+            PHASAR_THROW(InvalidArgument, "polyco: malformed second header line '{}'", line2);
+        }
+        PolycoRow row;
+        row.psr_name = name;
+        row.date_pro = date;
+        row.utc = utc;
+        row.ref_mjd = ref_mjd;
+        row.dm = dm;
+        row.doppler = doppler;
+        row.lgfiterr = rms;
+        row.ref_phs = ref_phs;
+        row.ref_f0 = f0;
+        row.nsite = site;
+        row.nspan = static_cast<int16_t>(nspan);
+        row.ncoef = static_cast<int16_t>(ncoef);
+        row.ref_freq = freq;
+        row.npblk = 1;
+        int collected = 0;
+        while (collected < ncoef && index < lines.size()) {
+            std::istringstream values(lines[index++]);
+            double value = 0.0;
+            while (values >> value && collected < ncoef) {
+                row.coeff[static_cast<std::size_t>(collected++)] = value;
+            }
+        }
+        if (collected < ncoef) {
+            PHASAR_THROW(InvalidArgument, "polyco: truncated coefficients (expected {})", ncoef);
+        }
+        rows.push_back(row);
+    }
+    if (rows.empty()) {
+        PHASAR_THROW(InvalidArgument, "polyco: no blocks found in text");
     }
     return rows;
 }
@@ -472,6 +927,9 @@ std::string generate_cheby_text(const TimingModel& model, const MJD& start_mjd, 
     const double span_days = end_days - start_days;
     const int nblocks = std::max(1, static_cast<int>(std::ceil(span_days / block_days - 1e-9)));
 
+    const double dispersion_constant =
+        -model.par().f0_hz * model.par().dm / kDispersionConstant;
+
     std::ostringstream out;
     out.precision(17);
     out << "ChebyModelSet " << nblocks << " segments\n";
@@ -485,8 +943,10 @@ std::string generate_cheby_text(const TimingModel& model, const MJD& start_mjd, 
         const double mid_days = 0.5 * (block_start + block_end);
         const double half_days = 0.5 * (block_end - block_start);
 
-        // Project the absolute observed phase onto the Chebyshev basis at
-        // its nodes: exact for the fitted degree and perfectly conditioned.
+        // Project the infinite-frequency observed phase onto the Chebyshev
+        // basis at its nodes: exact for the fitted degree and perfectly
+        // conditioned. (The dispersion term is carried separately by
+        // DISPERSION_CONSTANT.)
         const int ncoef = options.ncoef;
         constexpr int kNodes = 256;
         std::vector<double> cheb(static_cast<std::size_t>(ncoef), 0.0);
@@ -508,39 +968,13 @@ std::string generate_cheby_text(const TimingModel& model, const MJD& start_mjd, 
         out << "SITENAME " << model.site().name << "\n";
         out << "TIME_RANGE " << block_start << " " << block_end << "\n";
         out << "FREQ_RANGE " << freq_lo_mhz << " " << freq_hi_mhz << "\n";
-        out << "DISPERSION_CONSTANT 0.0\n";
+        out << "DISPERSION_CONSTANT " << dispersion_constant << "\n";
         out << "NCOEFF_TIME " << ncoef << "\n";
         out << "NCOEFF_FREQ 1\n";
         for (int k = 0; k < ncoef; ++k) {
             out << "COEFFS " << cheb[static_cast<std::size_t>(k)] << "\n";
         }
         out << "ChebyModel END\n";
-    }
-    return out.str();
-}
-
-std::string format_polyco_text(const std::vector<PolycoRow>& rows) {
-    std::ostringstream out;
-    for (const PolycoRow& row : rows) {
-        char line[128];
-        std::snprintf(line, sizeof(line), "%-10.10s %-9.9s %11.2f %20.11f %21.6f %6.3f %7.3f\n",
-                      row.nsite.c_str(), row.date_pro.c_str(), 0.0, row.ref_mjd, row.ref_freq, 0.0,
-                      row.lgfiterr);
-        out << line;
-        std::snprintf(line, sizeof(line), "%20.6f %18.12f %5s %5d %5d %10.3f %16s\n", row.ref_phs,
-                      row.ref_f0, row.nsite.c_str(), static_cast<int>(row.nspan),
-                      static_cast<int>(row.ncoef), row.ref_freq, "0.000000 0.00000");
-        out << line;
-        for (int k = 0; k < row.ncoef; ++k) {
-            std::snprintf(line, sizeof(line), "%25.17e", row.coeff[static_cast<std::size_t>(k)]);
-            out << line;
-            if ((k + 1) % 3 == 0) {
-                out << '\n';
-            }
-        }
-        if (row.ncoef % 3 != 0) {
-            out << '\n';
-        }
     }
     return out.str();
 }

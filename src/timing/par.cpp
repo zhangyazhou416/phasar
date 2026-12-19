@@ -133,6 +133,14 @@ ParFile parse_par(std::string_view text) {
             par.pepoch_mjd = first_number(value);
         } else if (key == "DM") {
             par.dm = first_number(value);
+        } else if (key == "POSEPOCH") {
+            par.posepoch_mjd = first_number(value);
+        } else if (key == "PMRA") {
+            par.pmra_mas_yr = first_number(value);
+        } else if (key == "PMDEC") {
+            par.pmdec_mas_yr = first_number(value);
+        } else if (key == "PX") {
+            par.px_mas = first_number(value);
         } else if (key == "EPHEM") {
             par.ephem = value;
         } else if (key == "SITE") {

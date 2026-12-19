@@ -87,6 +87,9 @@ int main(int argc, char** argv) {
     int nspan = 120;
     int ncoef = 15;
     double ref_freq = 0.0;
+    double dut1 = 0.0;
+    bool no_shapiro = false;
+    std::string clock_file;
     std::string format = "polyco";
     std::vector<double> xyz;
     std::vector<double> freq_range;
@@ -116,6 +119,11 @@ int main(int argc, char** argv) {
     app.add_option("--format", format,
                    "Predictor format: polyco (TEMPO1 text) or cheby "
                    "(tempo2-style T2PREDICT ChebyModelSet)");
+    app.add_option("--dut1", dut1, "UT1 - UTC in seconds (default 0)");
+    app.add_option("--clock-file", clock_file,
+                   "Observatory clock correction table (MJD seconds; added to raw "
+                   "timestamps to obtain UTC)");
+    app.add_flag("--no-shapiro", no_shapiro, "Disable the solar-system Shapiro delay");
     app.add_option("--freq-range", freq_range,
                    "Cheby FREQ_RANGE low,high in MHz (default: archive band edges)")
         ->expected(2);
@@ -153,17 +161,25 @@ int main(int argc, char** argv) {
         }
 
         // ---- observatory -----------------------------------------------------
+        // Priority: --site-xyz, --site, PSRFITS ANT_X/Y/Z, built-in table.
         timing::ObservatorySite site;
         if (!xyz.empty()) {
-            site = timing::ObservatorySite{"XYZ", xyz[0], xyz[1], xyz[2]};
-        } else {
-            const std::string name = site_name.empty() ? archive.meta.telescope : site_name;
-            site = timing::site_by_name(name);
+            site = timing::ObservatorySite{site_name.empty() ? "XYZ" : site_name, xyz[0], xyz[1],
+                                           xyz[2]};
+        } else if (!site_name.empty()) {
+            site = timing::site_by_name(site_name);
             if (!site.valid()) {
                 PHASAR_THROW(InvalidArgument,
-                             "Unknown observatory '{}'; pass --site or "
-                             "--site-xyz",
-                             name);
+                             "Unknown observatory '{}'; pass --site or --site-xyz", site_name);
+            }
+        } else {
+            site = timing::site_for_archive(archive);
+            if (!site.valid()) {
+                PHASAR_THROW(InvalidArgument,
+                             "Cannot resolve observatory for telescope '{}' "
+                             "(no ANT_X/Y/Z in the archive and not in the built-in table); "
+                             "pass --site or --site-xyz",
+                             archive.meta.telescope);
             }
         }
 
@@ -176,9 +192,18 @@ int main(int argc, char** argv) {
         const MJD end = last.add_seconds(archive.durations_sec.back());
 
         // ---- model and predictor ---------------------------------------------
+        timing::TimingModelOptions model_options;
+        model_options.dut1_seconds = dut1;
+        model_options.include_shapiro = !no_shapiro;
+        timing::ClockTable clock_table;
+        if (!clock_file.empty()) {
+            clock_table = timing::ClockTable::from_file(clock_file);
+            model_options.clock = &clock_table;
+            PHASAR_LOG_INFO("cli", "Loaded clock correction table '{}'", clock_file);
+        }
         const std::string ephemeris_file = resolve_ephemeris(ephemeris_path);
         const auto ephemeris = timing::JplEphemeris::from_file(ephemeris_file);
-        const timing::TimingModel model(par, site, *ephemeris);
+        const timing::TimingModel model(par, site, *ephemeris, model_options);
 
         timing::PolycoOptions options;
         options.ncoef = ncoef;

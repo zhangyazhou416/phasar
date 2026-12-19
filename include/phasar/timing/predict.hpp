@@ -1,5 +1,6 @@
 #pragma once
 
+#include "phasar/core/archive.hpp"
 #include "phasar/core/mjd.hpp"
 #include "phasar/core/predictor.hpp"
 #include "phasar/timing/jpl_ephemeris.hpp"
@@ -7,6 +8,7 @@
 
 #include <array>
 #include <cstdint>
+#include <filesystem>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -28,26 +30,73 @@ struct ObservatorySite {
 /// FAST, and a few aliases). Returns an invalid site when unknown.
 ObservatorySite site_by_name(std::string_view name);
 
+/// Resolve the observatory for an archive: the ANT_X/ANT_Y/ANT_Z PRIMARY
+/// keywords (PSRFITS stores them in metres) take precedence over the
+/// built-in table keyed by the archive's TELESCOP value.
+ObservatorySite site_for_archive(const Archive& archive);
+
+/// Tabulated observatory clock correction: pairs (MJD, seconds) read from a
+/// two-column ASCII file (data lines "MJD CORRECTION"; '#' lines ignored).
+/// The correction is ADDED to a raw observatory timestamp to obtain UTC,
+/// linearly interpolated and clamped to the end values outside the table.
+class ClockTable {
+  public:
+    static ClockTable from_file(const std::filesystem::path& path);
+
+    double correction_seconds(double mjd) const;
+    bool   empty() const noexcept { return points_.empty(); }
+
+  private:
+    std::vector<std::pair<double, double>> points_;
+};
+
+/// Optional refinements of the timing model.
+struct TimingModelOptions {
+    double dut1_seconds = 0.0;          ///< UT1 - UTC (used by sidereal time)
+    const ClockTable* clock = nullptr;  ///< Raw observatory clock -> UTC
+    bool include_shapiro = true;        ///< Solar-system Shapiro delay
+    bool apply_proper_motion = true;    ///< PMRA/PMDEC about POSEPOCH
+    bool apply_parallax = true;         ///< PX annual timing parallax
+};
+
 /// A timing model built from a .par file, an observatory and the JPL
 /// ephemeris. Evaluates the observed (topocentric) pulse phase in turns,
 /// including:
-///   - UTC -> TT (leap seconds) -> TDB (Fairhead-Bretagnon series);
+///   - optional observatory clock correction, UTC -> TT (leap seconds) ->
+///     TDB (Fairhead-Bretagnon series with the topocentric term);
 ///   - the Roemer delay from the observatory's barycentric position
 ///     (Earth from SPK, site rotated ITRF -> ICRS with precession,
-///     nutation and Earth rotation);
-///   - the Einstein delay via TDB-TT (geocentric + topocentric terms);
+///     nutation and Greenwich sidereal time driven by UT1 = UTC + DUT1),
+///     with proper motion (PMRA/PMDEC around POSEPOCH) and annual timing
+///     parallax (PX) in the pulsar direction;
+///   - the solar-system Shapiro delay (Sun position from the SPK);
+///   - the dispersion delay at the requested observing frequency when one
+///     is supplied (tempo2's DM convention, 1/(2.41e-4) s MHz^2 pc^-1 cm^3);
 ///   - the Keplerian binary delay (BT or ELL1).
-/// Shapiro delay is not included (typically < 100 us and a smooth
-/// function of epoch; predictors are self-consistent with this choice).
 class TimingModel {
   public:
-    TimingModel(ParFile par, ObservatorySite site, const JplEphemeris& ephemeris);
+    TimingModel(ParFile par, ObservatorySite site, const JplEphemeris& ephemeris,
+                TimingModelOptions options = {});
 
-    /// Observed pulse phase (absolute turns) at a UTC epoch.
-    double observed_phase_turns(const MJD& utc) const;
+    /// Observed pulse phase (absolute turns) at a UTC epoch. When
+    /// freq_mhz > 0 the cold-plasma dispersion delay at that frequency is
+    /// included; freq_mhz <= 0 means the infinite-frequency (geometric)
+    /// phase.
+    double observed_phase_turns(const MJD& utc, double freq_mhz = 0.0) const;
 
     /// Observed spin frequency (Hz) at a UTC epoch (central difference).
-    double observed_frequency_hz(const MJD& utc) const;
+    double observed_frequency_hz(const MJD& utc, double freq_mhz = 0.0) const;
+
+    /// Barycentric (SSB) spin frequency from F0/F1/F2/F3 at this epoch, Hz.
+    double barycentric_frequency_hz(const MJD& utc) const;
+
+    /// Cold-plasma delay at freq_mhz for the archive DM, seconds.
+    double dispersion_delay_seconds(double freq_mhz) const;
+
+    /// Coefficient K of the frequency-dependent phase term K / f_MHz^2
+    /// (turns * MHz^2) produced by the dispersion delay at infinite
+    /// frequency spin rate; used by the T2PREDICT ChebyModelSet writer.
+    double dispersion_phase_constant() const;
 
     /// Barycentric (SSB) arrival time of the pulse observed at `utc`,
     /// expressed as a TDB Julian date (47 us resolution; the split form is
@@ -60,14 +109,27 @@ class TimingModel {
 
     const ParFile& par() const { return par_; }
     const ObservatorySite& site() const { return site_; }
+    const TimingModelOptions& options() const { return options_; }
 
   private:
     double binary_delay_seconds(double days_since_reference) const;
 
-    ParFile par_;
-    ObservatorySite site_;
+    /// Unit vector toward the pulsar at TDB MJD, including proper motion.
+    std::array<double, 3> direction_at(double tdb_mjd) const;
+
+    /// Full delay chain. Returns the barycentric TDB arrival time split into
+    /// {integer MJD day, fractional day}.
+    std::pair<int64_t, double> arrival_tdb_split(const MJD& utc, bool subtract_binary,
+                                                 bool subtract_dispersion,
+                                                 double freq_mhz) const;
+
+    ParFile             par_;
+    ObservatorySite     site_;
     const JplEphemeris* ephemeris_ = nullptr;
-    std::array<double, 3> direction_{}; // unit vector toward the pulsar
+    TimingModelOptions  options_;
+    double              posepoch_mjd_ = 0.0;
+    std::array<double, 3> direction0_{};           // unit vector at POSEPOCH
+    std::array<double, 3> direction_velocity_{};   // rad per Julian century
 };
 
 struct PolycoOptions {
@@ -82,7 +144,7 @@ struct PolycoOptions {
 /// Generate TEMPO1 polyco rows covering [start_mjd, end_mjd] (UTC) for one
 /// site. The span is split into blocks of PolycoOptions::nspan_minutes;
 /// each block is fit with a degree (ncoef-1) polynomial in minutes about
-/// its centre.
+/// its centre. The phase includes the dispersion delay at ref_freq_mhz.
 std::vector<PolycoRow> generate_polyco(const TimingModel& model, const MJD& start_mjd,
                                        const MJD& end_mjd, const PolycoOptions& options = {});
 
@@ -90,17 +152,20 @@ std::vector<PolycoRow> generate_polyco(const TimingModel& model, const MJD& star
 /// (the format read by tempo1 / psrchive's polyco parser).
 std::string format_polyco_text(const std::vector<PolycoRow>& rows);
 
+/// Parse a TEMPO1 polyco.dat text document: either the classic
+/// two-header-lines format or tempo2's "TEMPO2: POLYCO TEMPO1 emulation"
+/// one-value-per-line variant. Returns one row per block.
+std::vector<PolycoRow> parse_polyco_text(std::string_view text);
+
 /// Generate a tempo2-style T2PREDICT "ChebyModelSet" text covering
 /// [start_mjd, end_mjd] with one segment per polyco block.
 ///
-/// The Chebyshev surface is fitted directly to the observed (topocentric)
-/// phase as a function of UTC MJD, with a single frequency coefficient
-/// (the model is frequency independent apart from the dispersion term,
-/// which is set to zero). FREQ_RANGE is emitted purely so that frequency
-/// lookups remain covered; pass the observing band edges. This format is
-/// self-consistent with phasar's other predictors (phase versus UTC
-/// epochs), whereas tempo2's own T2PREDICT files describe barycentric TDB
-/// phase; do not mix the two conventions.
+/// The surface is fitted to the infinite-frequency observed phase as a
+/// function of topocentric UTC MJD (the same independent variable tempo2
+/// uses: its predictor grid is built from the observatory time `sat`), with
+/// a single frequency coefficient. The dispersion delay is represented by
+/// the explicit DISPERSION_CONSTANT = K (turns * MHz^2) so that evaluation
+/// at frequency f gives phase(t) + K/f^2; FREQ_RANGE is the observing band.
 std::string generate_cheby_text(const TimingModel& model, const MJD& start_mjd, const MJD& end_mjd,
                                 const PolycoOptions& options, double freq_lo_mhz,
                                 double freq_hi_mhz);
