@@ -130,7 +130,7 @@ Standalone `psr*` executables (`apps/psr*.cpp` maps 1:1 to `bin/psr*`):
 | `psrmerge` / `psrsplit` | `psradd`, `psrsplit` | Concatenate or split archives in time or frequency |
 | `psrtoa` | `pat` | Fourier-domain (Taylor 1992) TOA measurement with pure C++ Polyco / tempo2-Chebyshev predictors |
 | `psrfit` | `tempo` fit step | Weighted Gauss-Newton fit of offset / F0 / F1 / DM corrections to TOAs (archives or `.tim` input) with sigma clipping and `.par` output |
-| `psrpredict` | tempo `-pred` | Generate TEMPO1 polyco or T2PREDICT ChebyModelSet predictors from a `.par` ephemeris and the JPL DE421 ephemeris (Roemer + Einstein + binary delays), optional `--apply` into the archive |
+| `psrpredict` | tempo `-pred` | Generate TEMPO1 polyco (optionally written into an archive POLYCO table) or T2PREDICT ChebyModelSet predictors from a `.par` + JPL DE421. Full timing chain: clock tables (`--clock-file`), `--dut1`, leap seconds + TDB series, Roemer with proper motion/parallax, Shapiro (`--no-shapiro`), dispersion with `DISPERSION_CONSTANT K/f²`, spherical solar wind (`NE_SW`, `--no-solar-wind`), glitches (`GLEP_/GLPH_/GLF0_/GLF0D_/GLTD_…`), binary BT/ELL1/ELL1H/DD. Observatory from archive ANT_X/Y/Z, `--site`, or `--site-xyz` |
 | `psrrm` | `rmfit` | Rotation-measure search (RM synthesis) and Faraday correction of 4-pol archives |
 | `psrplot` | `pav`, `psrplot` | Publication PDF/PNG/LaTeX or `/SDL` interactive window |
 | `psrpazi` | `pazi` | PGPLOT keyboard/cursor zapper: f/t/b modes, right-click zap, bin editing, undo, save |
