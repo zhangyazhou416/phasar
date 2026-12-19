@@ -12,6 +12,7 @@ add_library(phasar_ops
     spectral_power.cpp
     frequency_offset.cpp
     dm_search.cpp
+    period_offset.cpp
     smooth.cpp
     single_pulse.cpp
     combine.cpp

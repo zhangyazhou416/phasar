@@ -243,4 +243,11 @@ PSHEOF
 grep -q "nchan" "$TEST_DIR/psh_out.txt"
 echo "  sh: OK"
 
+# Step 16: period-offset search (psrdm --period-range; nsub >= 2)
+"$BIN_DIR/psrdm" -q "$TEST_DIR/input.zap" --dm-min 0 --dm-max 0 \
+    --period-range 5 --period-step 2 --no-dedisperse \
+    > "$TEST_DIR/period_offset.txt"
+grep -q "best_period_offset" "$TEST_DIR/period_offset.txt"
+echo "  period: OK"
+
 echo "INTEGRATION PASSED"
