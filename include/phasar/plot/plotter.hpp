@@ -17,6 +17,8 @@ enum class PlotKind {
     DynamicSpectrum,  // 2D subintegration/time vs frequency RMS dynamic spectrum
     Spectrum,         // Total flux versus frequency (psrsp total_flux_spectrum)
     BinSlope,         // Spectral slope versus phase bin (psrsp bin_flux_spectrum)
+    Waterfall,        // Time × frequency flux heatmap (integrated excess, not RMS)
+    Stack,            // Single-pulse stack: subint profiles offset vertically
 };
 
 enum class Colormap {

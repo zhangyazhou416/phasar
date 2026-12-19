@@ -466,6 +466,100 @@ void draw_binslope_panel(detail::PgplotCanvas& canvas, const Archive& view,
     canvas.draw_labels("Pulse Phase", "Spectral slope (flux / MHz)", hdr);
 }
 
+// ----- Waterfall: time × frequency flux heatmap ---------------------------
+void draw_waterfall_panel(detail::PgplotCanvas& canvas, const Archive& view,
+                          Colormap cmap, float vx1, float vx2, float vy1, float vy2,
+                          std::string_view title) {
+    const std::size_t nsub  = view.nsub();
+    const std::size_t nchan = view.nchan();
+    const std::size_t nbin  = view.nbin();
+
+    // Sort channels by frequency for a proper y-axis.
+    std::vector<std::size_t> order(nchan);
+    for (std::size_t c = 0; c < nchan; ++c) order[c] = c;
+    std::sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
+        return view.freq_mhz(0, a) < view.freq_mhz(0, b);
+    });
+
+    // [nchan_rows, nsub_cols] showing per-cell integrated flux excess.
+    std::vector<float> img(nchan * nsub, 0.0f);
+    float              vmin = std::numeric_limits<float>::max();
+    float              vmax = std::numeric_limits<float>::lowest();
+
+    for (std::size_t r = 0; r < nchan; ++r) {
+        const std::size_t ic = order[r];
+        for (std::size_t is = 0; is < nsub; ++is) {
+            if (view.weight(is, ic) <= 0.0f) continue;
+            const float* p = view.profile_ptr(is, 0, ic);
+            const auto base = ops::find_baseline(p, nbin, 0.15);
+            double excess = 0.0;
+            for (std::size_t b = 0; b < nbin; ++b)
+                excess += p[b] - base.mean;
+            const float val = static_cast<float>(excess / nbin);
+            img[r * nsub + is] = val;
+            vmin = std::min(vmin, val);
+            vmax = std::max(vmax, val);
+        }
+    }
+    if (vmin > vmax) { vmin = 0.0f; vmax = 1.0f; }
+
+    float f_lo = static_cast<float>(view.freq_mhz(0, order.front()));
+    float f_hi = static_cast<float>(view.freq_mhz(0, order.back()));
+    if (std::fabs(f_hi - f_lo) < 1e-6f) { f_lo -= 0.5f; f_hi += 0.5f; }
+
+    canvas.set_viewport(vx1, vx2, vy1, vy2);
+    canvas.set_window(0.0f, static_cast<float>(nsub), f_lo, f_hi);
+    canvas.draw_heatmap(img.data(), nchan, nsub, 0.0f, static_cast<float>(nsub),
+                        f_lo, f_hi, vmin, vmax, cmap);
+    canvas.draw_box("BCNST", "BCNSTV");
+    canvas.draw_labels("Subintegration", "Frequency (MHz)",
+                       title.empty() ? "Waterfall (Flux)" : title);
+}
+
+// ----- Stack: single-pulse profiles offset vertically --------------------
+void draw_stack_panel(detail::PgplotCanvas& canvas, const Archive& view,
+                      float vx1, float vx2, float vy1, float vy2,
+                      std::string_view title) {
+    Archive flat = view;
+    ops::pscrunch(flat, false);
+    ops::fscrunch(flat, {0, false, false});
+
+    const std::size_t nsub = flat.nsub();
+    const std::size_t nbin = flat.nbin();
+    if (nsub == 0 || nbin == 0) return;
+
+    // Determine the max profile amplitude for scaling the vertical offset.
+    double max_amp = 1e-30;
+    for (std::size_t is = 0; is < nsub; ++is) {
+        if (flat.weight(is, 0) <= 0.0f) continue;
+        const float* p = flat.profile_ptr(is, 0, 0);
+        for (std::size_t b = 0; b < nbin; ++b)
+            max_amp = std::max(max_amp, static_cast<double>(p[b]));
+    }
+    const double offset_scale = max_amp * 1.5; // vertical separation
+
+    canvas.set_viewport(vx1, vx2, vy1, vy2);
+    canvas.set_window(0.0f, 1.0f, 0.0f,
+                      static_cast<float>(nsub * offset_scale));
+    canvas.draw_box("BCNST", "BCNST");
+
+    for (std::size_t is = 0; is < nsub; ++is) {
+        if (flat.weight(is, 0) <= 0.0f) continue;
+        const float* p = flat.profile_ptr(is, 0, 0);
+        const float y0 = static_cast<float>(is * offset_scale);
+        // Draw the profile as a line offset by the subint index.
+        for (std::size_t b = 1; b < nbin; ++b) {
+            const float x0 = static_cast<float>(b - 1) / nbin;
+            const float x1 = static_cast<float>(b) / nbin;
+            const float arr[] = {x0, x1};
+            const float y[]   = {y0 + p[b-1], y0 + p[b]};
+            canvas.draw_line(arr, y, 2, 1, 1, 1);
+        }
+    }
+    canvas.draw_labels("Pulse Phase", "Sub-integration",
+                       title.empty() ? "Single-Pulse Stack" : title);
+}
+
 } // namespace
 
 std::optional<PlotKind> parse_plot_kind(std::string_view name) noexcept {
@@ -478,6 +572,8 @@ std::optional<PlotKind> parse_plot_kind(std::string_view name) noexcept {
     if (k == "dynspec" || k == "dynamic" || k == "rfi") return PlotKind::DynamicSpectrum;
     if (k == "spectrum" || k == "flux" || k == "spec")  return PlotKind::Spectrum;
     if (k == "binslope" || k == "slope")                return PlotKind::BinSlope;
+    if (k == "waterfall" || k == "wf")                  return PlotKind::Waterfall;
+    if (k == "stack" || k == "pulses")                 return PlotKind::Stack;
     return std::nullopt;
 }
 
@@ -572,6 +668,14 @@ void render_archive(const Archive& arch, const PlotOptions& opt) {
         case PlotKind::BinSlope:
             draw_binslope_panel(canvas, view, 0.12f, 0.95f, 0.12f, 0.88f,
                                 "Spectral Slope vs Phase");
+            break;
+        case PlotKind::Waterfall:
+            draw_waterfall_panel(canvas, view, opt.colormap, 0.12f, 0.95f,
+                                 0.12f, 0.88f, "Waterfall (Flux)");
+            break;
+        case PlotKind::Stack:
+            draw_stack_panel(canvas, view, 0.12f, 0.95f, 0.12f, 0.88f,
+                             "Single-Pulse Stack");
             break;
     }
 
