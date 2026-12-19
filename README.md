@@ -125,6 +125,7 @@ Standalone `psr*` executables (`apps/psr*.cpp` maps 1:1 to `bin/psr*`):
 | :--- | :--- | :--- |
 | `psrinspect` | `vap`, `psrstat`, `vip` | Inspect header metadata and physical state (tabular or `--json`) |
 | `psrstat` | `psrstat` | Profile statistics of the integrated profile: S/N, peak/phase, mean/RMS, off-pulse baseline, flux, W10/W50/equivalent widths |
+| `psrflux` | `psrflux` | Dynamic spectrum: fit every (subint, channel) profile against a standard (cross-correlation shift fit, linear scale/offset) and write flux(t, f) with errors |
 | `psredit` | `psredit` | Edit metadata fields (`dm`, `rm`, `name`, `freq`, `bw`, `state`, `scale`, ...) |
 | `psrprocess` | `pam`, `psrsh` | Dedisperse, scrunch (`-D -F -T -p -b`), baseline removal, JSON recipes |
 | `psrzap` | `paz`, `psrzap` | Automatic (`--median`, `--iqr`, `--sum-threshold`) and manual RFI excision |

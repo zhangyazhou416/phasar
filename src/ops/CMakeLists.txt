@@ -7,6 +7,7 @@ add_library(phasar_ops
     scrunch.cpp
     baseline.cpp
     profile_stats.cpp
+    dynamic_spectrum.cpp
     dm_search.cpp
     smooth.cpp
     single_pulse.cpp

@@ -204,4 +204,11 @@ echo "  single-pulse/PCA: OK"
 grep -q "J0437-4715" "$TEST_DIR/stat.txt"
 echo "  stat: OK"
 
+# Step 11: dynamic spectrum (psrflux)
+"$BIN_DIR/psrflux" -q "$TEST_DIR/clean.ar" -o "$TEST_DIR/flux.ds"
+grep -q "Dynamic spectrum computed by psrflux" "$TEST_DIR/flux.ds"
+grep -q "isub ichan time(min) freq(MHz) flux flux_err" "$TEST_DIR/flux.ds"
+[ "$(grep -vc '^#' "$TEST_DIR/flux.ds")" -gt 0 ]
+echo "  flux: OK"
+
 echo "INTEGRATION PASSED"
