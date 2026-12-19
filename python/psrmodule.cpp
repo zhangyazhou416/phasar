@@ -13,13 +13,25 @@
 #include <phasar/core/error.hpp>
 #include <phasar/core/log.hpp>
 #include <phasar/io/codec.hpp>
-#include <phasar/ops/dispersion.hpp>
-#include <phasar/ops/scrunch.hpp>
+#include <phasar/ops/archive_diff.hpp>
 #include <phasar/ops/baseline.hpp>
+#include <phasar/ops/dispersion.hpp>
+#include <phasar/ops/dm_search.hpp>
+#include <phasar/ops/dynamic_spectrum.hpp>
+#include <phasar/ops/frequency_offset.hpp>
+#include <phasar/ops/period_offset.hpp>
+#include <phasar/ops/profile_stats.hpp>
+#include <phasar/ops/scrunch.hpp>
+#include <phasar/ops/single_pulse.hpp>
+#include <phasar/ops/smooth.hpp>
+#include <phasar/ops/spectral_power.hpp>
 #include <phasar/pol/faraday.hpp>
+#include <phasar/pol/flux_cal.hpp>
+#include <phasar/pol/reception.hpp>
 #include <phasar/pol/stokes.hpp>
 #include <phasar/rfi/median_iqr.hpp>
 #include <phasar/rfi/sum_threshold.hpp>
+#include <phasar/timing/mtm.hpp>
 
 namespace py = pybind11;
 
@@ -256,4 +268,144 @@ PYBIND11_MODULE(_phasar, m) {
         opt.first_threshold = first_threshold;
         return phasar::rfi::zap_sum_threshold(*arch, opt);
     }, py::arg("archive"), py::arg("first_threshold") = 6.0);
+
+    // ---- Profile statistics & widths ----------------------------------
+    m.def("profile_stats", [](std::shared_ptr<phasar::Archive> arch, double duty) {
+        return phasar::ops::summarize_archive(*arch, duty);
+    }, py::arg("archive"), py::arg("duty_cycle") = 0.15,
+       "Integrated profile statistics (S/N, peak, widths W10/W50/Weq)");
+
+    // ---- DM search -----------------------------------------------------
+    m.def("dm_search", [](std::shared_ptr<phasar::Archive> arch,
+                          double dm_min, double dm_max, double dm_step) {
+        phasar::ops::DmSearchOptions opt;
+        opt.dm_min = dm_min; opt.dm_max = dm_max; opt.dm_step = dm_step;
+        return phasar::ops::dm_search(*arch, opt);
+    }, py::arg("archive"), py::arg("dm_min") = 0.0, py::arg("dm_max") = 500.0,
+       py::arg("dm_step") = 1.0, "Grid-search for optimal DM");
+
+    // ---- Period offset search ------------------------------------------
+    m.def("period_offset_search", [](std::shared_ptr<phasar::Archive> arch,
+                                     double range_us, double step_us) {
+        phasar::ops::PeriodOffsetOptions opt;
+        opt.range_us = range_us; opt.step_us = step_us;
+        return phasar::ops::search_period_offset(*arch, opt);
+    }, py::arg("archive"), py::arg("range_us") = 10.0, py::arg("step_us") = 0.5,
+       "Sweep folding-period offset for best S/N");
+
+    // ---- Frequency offset search ---------------------------------------
+    m.def("frequency_offset_search", [](std::shared_ptr<phasar::Archive> arch,
+                                        int ntrial) {
+        phasar::ops::FrequencyOffsetOptions opt;
+        opt.ntrial = ntrial;
+        return phasar::ops::search_frequency_offset(*arch, opt);
+    }, py::arg("archive"), py::arg("ntrials") = 100,
+       "Sweep channel-frequency offset for best dedispersed S/N");
+
+    // ---- Dynamic spectrum ----------------------------------------------
+    m.def("dynamic_spectrum", [](std::shared_ptr<phasar::Archive> arch,
+                                 const py::array_t<float>& template_profile,
+                                 bool fit_shift) {
+        std::vector<float> tmpl(template_profile.data(),
+                                template_profile.data() + template_profile.size());
+        phasar::ops::DynamicSpectrumOptions opt;
+        opt.fit_shift = fit_shift;
+        return phasar::ops::dynamic_spectrum(*arch, tmpl, opt);
+    }, py::arg("archive"), py::arg("template"), py::arg("fit_shift") = true,
+       "Flux(t, f) by fitting each profile against a standard");
+
+    // ---- Spectral power --------------------------------------------------
+    m.def("total_flux_spectrum", [](std::shared_ptr<phasar::Archive> arch,
+                                    double duty) {
+        return phasar::ops::total_flux_spectrum(*arch, duty);
+    }, py::arg("archive"), py::arg("duty_cycle") = 0.15,
+       "Per-channel total flux above baseline");
+
+    // ---- PCA (eigenprofiles) -------------------------------------------
+    m.def("profile_pca", [](std::shared_ptr<phasar::Archive> arch,
+                            std::size_t components) {
+        phasar::ops::PcaOptions opt;
+        opt.components = components;
+        return phasar::ops::profile_pca(*arch, opt);
+    }, py::arg("archive"), py::arg("components") = 5,
+       "Principal component analysis of the pulse stack");
+
+    // ---- Profile smoothing -----------------------------------------------
+    m.def("smooth", [](std::shared_ptr<phasar::Archive> arch,
+                       const std::string& method, bool normalize) {
+        phasar::ops::SmoothOptions opt;
+        if (method == "gaussian") opt.method = phasar::ops::SmoothMethod::Gaussian;
+        else if (method == "boxcar") opt.method = phasar::ops::SmoothMethod::Boxcar;
+        else opt.method = phasar::ops::SmoothMethod::Sinc;
+        opt.normalize = normalize;
+        phasar::ops::smooth_archive(*arch, opt);
+    }, py::arg("archive"), py::arg("method") = "sinc",
+       py::arg("normalize") = false, "Adaptive profile denoising");
+
+    // ---- Single-pulse analysis ------------------------------------------
+    m.def("single_pulses", [](std::shared_ptr<phasar::Archive> arch,
+                              const std::string& method, double phase,
+                              double width) {
+        phasar::ops::SinglePulseOptions opt;
+        if (method == "peak") opt.method = phasar::ops::PulseFluxMethod::Peak;
+        else if (method == "phase") opt.method = phasar::ops::PulseFluxMethod::FixedPhase;
+        else opt.method = phasar::ops::PulseFluxMethod::Total;
+        opt.phase_centre = phase; opt.window_turns = width;
+        return phasar::ops::measure_single_pulses(*arch, opt);
+    }, py::arg("archive"), py::arg("method") = "total",
+       py::arg("phase") = 0.0, py::arg("width") = 0.0,
+       "Per-sub-integration pulse flux measurements");
+
+    // ---- MTM (Matrix Template Matching) ---------------------------------
+    m.def("mtm_fit", [](const py::array_t<float>& obs_I,
+                        const py::array_t<float>& obs_Q,
+                        const py::array_t<float>& obs_U,
+                        const py::array_t<float>& obs_V,
+                        const py::array_t<float>& tmpl_I,
+                        const py::array_t<float>& tmpl_Q,
+                        const py::array_t<float>& tmpl_U,
+                        const py::array_t<float>& tmpl_V,
+                        std::size_t max_harmonic) {
+        phasar::timing::MtmOptions opt;
+        opt.max_harmonic = max_harmonic;
+        return phasar::timing::mtm_fit(
+            obs_I.data(), obs_Q.data(), obs_U.data(), obs_V.data(),
+            tmpl_I.data(), tmpl_Q.data(), tmpl_U.data(), tmpl_V.data(),
+            obs_I.size(), opt);
+    }, py::arg("obs_I"), py::arg("obs_Q"), py::arg("obs_U"), py::arg("obs_V"),
+       py::arg("tmpl_I"), py::arg("tmpl_Q"), py::arg("tmpl_U"), py::arg("tmpl_V"),
+       py::arg("max_harmonic") = 0,
+       "Full-Stokes Matrix Template Matching shift measurement");
+
+    // ---- Polarisation calibration ----------------------------------------
+    m.def("estimate_reception", [](std::shared_ptr<phasar::Archive> cal_on,
+                                   std::shared_ptr<phasar::Archive> cal_off) {
+        return phasar::pol::estimate_reception(*cal_on, *cal_off);
+    }, py::arg("cal_on"), py::arg("cal_off"),
+       "Estimate instrumental polarisation parameters from CAL data");
+
+    m.def("correct_reception", [](std::shared_ptr<phasar::Archive> arch,
+                                  const std::vector<phasar::pol::ReceptionParameters>& params) {
+        phasar::pol::correct_reception(*arch, params);
+    }, py::arg("archive"), py::arg("params"),
+       "Apply inverse Mueller matrix polarisation correction");
+
+    // ---- Flux calibration -------------------------------------------------
+    m.def("calibrate_flux", [](std::shared_ptr<phasar::Archive> standard,
+                               double ref_flux_jy, double ref_freq_mhz,
+                               double spectral_index) {
+        phasar::pol::FluxCalibrationOptions opt;
+        opt.reference_flux_jy = ref_flux_jy;
+        opt.reference_freq_mhz = ref_freq_mhz;
+        opt.spectral_index = spectral_index;
+        return phasar::pol::calibrate_flux(*standard, opt);
+    }, py::arg("standard"), py::arg("ref_flux_jy"), py::arg("ref_freq_mhz") = 1400.0,
+       py::arg("spectral_index") = 0.0,
+       "Measure per-channel Jy scale factors from a standard source");
+
+    m.def("apply_flux_scale", [](std::shared_ptr<phasar::Archive> arch,
+                                 const std::vector<double>& scale_jy) {
+        phasar::pol::apply_flux_scale(*arch, scale_jy);
+    }, py::arg("archive"), py::arg("scale_factors_jy"),
+       "Apply flux scale factors (convert to Jansky)");
 }
