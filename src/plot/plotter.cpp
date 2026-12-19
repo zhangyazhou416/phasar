@@ -114,7 +114,7 @@ void draw_polarization_plot(detail::PgplotCanvas& canvas, const Archive& view,
         return;
     }
 
-    // Extract Stokes I, Q, U, V (converting Coherence AABBCRCI on the fly for display)
+    // ---- 1. Extract Stokes I, Q, U, V --------------------------------
     std::vector<float> sI(nbin), sQ(nbin), sU(nbin), sV(nbin), sL(nbin);
     const float*       p0 = flat.profile_ptr(0, 0, 0);
     const float*       p1 = flat.profile_ptr(0, 1, 0);
@@ -124,50 +124,124 @@ void draw_polarization_plot(detail::PgplotCanvas& canvas, const Archive& view,
     const bool is_stokes = (flat.state.pol_state == PolState::Stokes);
     for (std::size_t i = 0; i < nbin; ++i) {
         if (is_stokes) {
-            sI[i] = p0[i];
-            sQ[i] = p1[i];
-            sU[i] = p2[i];
-            sV[i] = p3[i];
+            sI[i] = p0[i]; sQ[i] = p1[i]; sU[i] = p2[i]; sV[i] = p3[i];
         } else {
-            sI[i] = p0[i] + p1[i];
-            sQ[i] = p0[i] - p1[i];
-            sU[i] = 2.0f * p2[i];
-            sV[i] = 2.0f * p3[i];
+            sI[i] = p0[i] + p1[i]; sQ[i] = p0[i] - p1[i];
+            sU[i] = 2.0f * p2[i]; sV[i] = 2.0f * p3[i];
         }
         sL[i] = std::hypot(sQ[i], sU[i]);
     }
 
-    // Estimate off-pulse L noise for 3-sigma PA thresholding
-    const auto base_q = ops::find_baseline(sQ.data(), nbin);
-    const auto base_u = ops::find_baseline(sU.data(), nbin);
-    const double sigma_l = std::max(1e-9, std::hypot(base_q.rms, base_u.rms));
+    // ---- 2. Off-pulse noise for PA threshold & error bars ------------
+    const auto base_q  = ops::find_baseline(sQ.data(), nbin);
+    const auto base_u  = ops::find_baseline(sU.data(), nbin);
+    const double var_q = base_q.rms * base_q.rms;
+    const double var_u = base_u.rms * base_u.rms;
+    const double var_l = 0.5 * (var_q + var_u);
+    const double sigma_l = std::sqrt(std::max(1e-30, var_l));
+    const double pa_threshold = 3.0;
 
-    std::vector<float> pa_x, pa_y;
+    // ---- 3. PA values, errors and connected-line segments ------------
+    struct PaPoint { float x, y, err; };
+    std::vector<PaPoint> pa_points;
     for (std::size_t i = 0; i < nbin; ++i) {
-        if (static_cast<double>(sL[i]) > 3.0 * sigma_l) {
-            pa_x.push_back(x[i]);
-            pa_y.push_back(static_cast<float>(0.5 * std::atan2(sU[i], sQ[i]) * kRad2Deg));
+        if (static_cast<double>(sL[i]) > pa_threshold * sigma_l) {
+            const double pa_rad = 0.5 * std::atan2(sU[i], sQ[i]);
+            const double pa_err = (kRad2Deg / 2.0) * sigma_l / sL[i];
+            pa_points.push_back({x[i],
+                                 static_cast<float>(pa_rad * kRad2Deg),
+                                 static_cast<float>(pa_err)});
         }
     }
 
-    // Top panel: Position Angle
-    canvas.set_viewport(0.12f, 0.95f, 0.67f, 0.89f);
-    canvas.set_window(0.0f, 1.0f, -95.0f, 95.0f);
-    canvas.draw_box("BCST", "BCNSTV");
-    canvas.draw_points(pa_x.data(), pa_y.data(), pa_x.size(), 1, 17);
-    canvas.draw_labels("", "PA (deg)", title.empty() ? "Polarization Profile (I, L, V)" : title);
-
-    // Bottom panel: Stokes I (ink), Linear L (red), Circular V (blue)
-    float vmin = 0.0f, vmax = 1.0f;
-    compute_minmax_finite(sI, vmin, vmax);
-    for (std::size_t i = 0; i < nbin; ++i) {
-        vmin = std::min({vmin, sL[i], sV[i]});
-        vmax = std::max({vmax, sL[i], sV[i]});
+    float pa_ymin = -95.0f, pa_ymax = 95.0f;
+    if (!pa_points.empty()) {
+        float auto_min = pa_points[0].y, auto_max = pa_points[0].y;
+        for (const auto& pt : pa_points) {
+            auto_min = std::min(auto_min, pt.y);
+            auto_max = std::max(auto_max, pt.y);
+        }
+        const float margin = 0.1f * std::max(10.0f, auto_max - auto_min);
+        pa_ymin = auto_min - margin;
+        pa_ymax = auto_max + margin;
     }
-    const float pad = 0.08f * std::max(1e-6f, vmax - vmin);
 
-    canvas.set_viewport(0.12f, 0.95f, 0.12f, 0.67f);
-    canvas.set_window(0.0f, 1.0f, vmin - pad, vmax + pad);
+    // ---- 4. On-pulse window for the cropped-flux panel ---------------
+    std::vector<float> sorted_i(sI.begin(), sI.end());
+    std::nth_element(sorted_i.begin(), sorted_i.begin() + nbin/2, sorted_i.end());
+    const float median_i = sorted_i[nbin/2];
+    float crop_ymin = 1e30f, crop_ymax = -1e30f;
+    bool have_crop = false;
+    for (std::size_t i = 0; i < nbin; ++i) {
+        if (sI[i] > median_i) {
+            crop_ymin = std::min({crop_ymin, sI[i], sL[i], sV[i]});
+            crop_ymax = std::max({crop_ymax, sI[i], sL[i], sV[i]});
+            have_crop = true;
+        }
+    }
+    if (!have_crop) { crop_ymin = -1.0f; crop_ymax = 1.0f; }
+    const float crop_pad = 0.05f * std::max(1e-6f, crop_ymax - crop_ymin);
+
+    float full_ymin = 0.0f, full_ymax = 1.0f;
+    compute_minmax_finite(sI, full_ymin, full_ymax);
+    for (std::size_t i = 0; i < nbin; ++i) {
+        full_ymin = std::min({full_ymin, sL[i], sV[i]});
+        full_ymax = std::max({full_ymax, sL[i], sV[i]});
+    }
+    const float full_pad = 0.08f * std::max(1e-6f, full_ymax - full_ymin);
+
+    // ======= PSRCHIVE StokesCylindricalPlus three-panel layout =======
+    const char* banner = title.empty() ? "Polarization Profile" : title.data();
+
+    // -- Top panel (75%–100%): Position Angle -------------------------
+    canvas.set_viewport(0.12f, 0.95f, 0.75f, 1.0f);
+    canvas.set_window(0.0f, 1.0f, pa_ymin, pa_ymax);
+    canvas.draw_box("BCST", "BCNSTV");
+    // Error bars: PSRCHIVE err1-style (terminal ticks + vertical stem).
+    for (const auto& pt : pa_points) {
+        const float ylo = pt.y - pt.err;
+        const float yhi = pt.y + pt.err;
+        const float tick = 0.003f;
+        std::array<float,2> lox{tick > 0 ? pt.x - tick : pt.x, pt.x + tick};
+        std::array<float,2> hiy{ylo, ylo};
+        canvas.draw_line(lox.data(), hiy.data(), 2, 1, 2, 1);
+        hiy = {yhi, yhi};
+        canvas.draw_line(lox.data(), hiy.data(), 2, 1, 2, 1);
+        lox = {pt.x, pt.x};
+        hiy = {ylo, yhi};
+        canvas.draw_line(lox.data(), hiy.data(), 2, 1, 2, 1);
+    }
+    // Connected PA line, broken at 180deg wraps (>90deg |delta|).
+    if (pa_points.size() > 1) {
+        std::vector<float> seg_x, seg_y;
+        auto flush = [&]() {
+            if (seg_x.size() >= 2)
+                canvas.draw_line(seg_x.data(), seg_y.data(),
+                                 static_cast<int>(seg_x.size()), 1, 1, 1);
+            seg_x.clear(); seg_y.clear();
+        };
+        for (std::size_t i = 0; i < pa_points.size(); ++i) {
+            if (i > 0 && std::fabs(pa_points[i].y - pa_points[i-1].y) > 90.0f)
+                flush();
+            seg_x.push_back(pa_points[i].x);
+            seg_y.push_back(pa_points[i].y);
+        }
+        flush();
+    }
+    canvas.draw_labels("", "P.A. (deg.)", banner);
+
+    // -- Mid panel (50%–75%): Cropped on-pulse flux -------------------
+    canvas.set_viewport(0.12f, 0.95f, 0.50f, 0.75f);
+    canvas.set_window(0.0f, 1.0f, crop_ymin - crop_pad, crop_ymax + crop_pad);
+    canvas.draw_box("BCST", "BCNSTV");
+    canvas.draw_line(x.data(), sI.data(), nbin, 1, 1, 1);
+    canvas.draw_line(x.data(), sL.data(), nbin, 2, 1, 2);
+    canvas.draw_line(x.data(), sV.data(), nbin, 4, 1, 1);
+    canvas.draw_labels("", "Flux Den.", "");
+
+    // -- Bottom panel (0%–50%): Full-range I/L/V ----------------------
+    canvas.set_viewport(0.12f, 0.95f, 0.05f, 0.50f);
+    canvas.set_window(0.0f, 1.0f, full_ymin - full_pad, full_ymax + full_pad);
     canvas.draw_box("BCNST", "BCNSTV");
     canvas.draw_line(x.data(), sI.data(), nbin, 1, 2, 1);
     canvas.draw_line(x.data(), sL.data(), nbin, 2, 2, 2);
