@@ -193,8 +193,8 @@ void draw_polarization_plot(detail::PgplotCanvas& canvas, const Archive& view,
     // ======= PSRCHIVE StokesCylindricalPlus three-panel layout =======
     const char* banner = title.empty() ? "Polarization Profile" : title.data();
 
-    // -- Top panel (75%–100%): Position Angle -------------------------
-    canvas.set_viewport(0.12f, 0.95f, 0.75f, 1.0f);
+    // -- Top panel (75%–98%): Position Angle --------------------------
+    canvas.set_viewport(0.12f, 0.95f, 0.75f, 0.98f);
     canvas.set_window(0.0f, 1.0f, pa_ymin, pa_ymax);
     canvas.draw_box("BCST", "BCNSTV");
     // Error bars: PSRCHIVE err1-style (terminal ticks + vertical stem).
@@ -230,8 +230,8 @@ void draw_polarization_plot(detail::PgplotCanvas& canvas, const Archive& view,
     }
     canvas.draw_labels("", "P.A. (deg.)", banner);
 
-    // -- Mid panel (50%–75%): Cropped on-pulse flux -------------------
-    canvas.set_viewport(0.12f, 0.95f, 0.50f, 0.75f);
+    // -- Mid panel (50%–72%): Cropped on-pulse flux -------------------
+    canvas.set_viewport(0.12f, 0.95f, 0.50f, 0.72f);
     canvas.set_window(0.0f, 1.0f, crop_ymin - crop_pad, crop_ymax + crop_pad);
     canvas.draw_box("BCST", "BCNSTV");
     canvas.draw_line(x.data(), sI.data(), nbin, 1, 1, 1);
@@ -239,8 +239,8 @@ void draw_polarization_plot(detail::PgplotCanvas& canvas, const Archive& view,
     canvas.draw_line(x.data(), sV.data(), nbin, 4, 1, 1);
     canvas.draw_labels("", "Flux Den.", "");
 
-    // -- Bottom panel (0%–50%): Full-range I/L/V ----------------------
-    canvas.set_viewport(0.12f, 0.95f, 0.05f, 0.50f);
+    // -- Bottom panel (10%–50%): Full-range I/L/V ---------------------
+    canvas.set_viewport(0.12f, 0.95f, 0.10f, 0.50f);
     canvas.set_window(0.0f, 1.0f, full_ymin - full_pad, full_ymax + full_pad);
     canvas.draw_box("BCNST", "BCNSTV");
     canvas.draw_line(x.data(), sI.data(), nbin, 1, 2, 1);
