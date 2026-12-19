@@ -6,6 +6,7 @@ add_library(phasar_ops
     dispersion.cpp
     scrunch.cpp
     baseline.cpp
+    profile_stats.cpp
     dm_search.cpp
     smooth.cpp
     single_pulse.cpp

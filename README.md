@@ -124,6 +124,7 @@ Standalone `psr*` executables (`apps/psr*.cpp` maps 1:1 to `bin/psr*`):
 | Executable | Replaces | Description |
 | :--- | :--- | :--- |
 | `psrinspect` | `vap`, `psrstat`, `vip` | Inspect header metadata and physical state (tabular or `--json`) |
+| `psrstat` | `psrstat` | Profile statistics of the integrated profile: S/N, peak/phase, mean/RMS, off-pulse baseline, flux, W10/W50/equivalent widths |
 | `psredit` | `psredit` | Edit metadata fields (`dm`, `rm`, `name`, `freq`, `bw`, `state`, `scale`, ...) |
 | `psrprocess` | `pam`, `psrsh` | Dedisperse, scrunch (`-D -F -T -p -b`), baseline removal, JSON recipes |
 | `psrzap` | `paz`, `psrzap` | Automatic (`--median`, `--iqr`, `--sum-threshold`) and manual RFI excision |

@@ -198,4 +198,10 @@ grep -q "total_variance" "$TEST_DIR/pca.txt"
 [ -s "$TEST_DIR/pca_coeffs.txt" ]
 echo "  single-pulse/PCA: OK"
 
+# Step 10: profile statistics (psrstat)
+"$BIN_DIR/psrstat" -q "$TEST_DIR/clean.ar" -c name,snr,peak,flux,w50,w10 \
+    > "$TEST_DIR/stat.txt"
+grep -q "J0437-4715" "$TEST_DIR/stat.txt"
+echo "  stat: OK"
+
 echo "INTEGRATION PASSED"
